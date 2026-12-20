@@ -11,9 +11,9 @@ import {
   TextInput,
   ScrollView,
   StyleSheet,
-  Dimensions,
   KeyboardAvoidingView,
   Platform,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
@@ -23,8 +23,6 @@ import ConfirmModal from '../../components/ConfirmModal';
 import SalonLogo from '../../components/SalonLogo';
 
 const BUCKET = 'collection';
-const SCREEN_WIDTH = Dimensions.get('window').width;
-const DETAIL_COL_WIDTH = (SCREEN_WIDTH - 48) / 2;
 
 type CollectionEntry = {
   id: string;
@@ -58,6 +56,12 @@ const getGroupKey = (group: { title?: string | null; year?: string | number | nu
 const CATEGORIES = ['mens', 'ladies'];
 
 const Collections = () => {
+  // Read the width on every render, so the photo grid resizes when an iPad
+  // turns or its window is resized. 48 = the list's side padding plus each
+  // photo's margins.
+  const { width: windowWidth } = useWindowDimensions();
+  const detailColWidth = (windowWidth - 48) / 2;
+
   const [entries, setEntries] = useState<CollectionEntry[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -853,7 +857,7 @@ const Collections = () => {
             showsVerticalScrollIndicator={false}
             renderItem={({ item }) => (
               <View
-                style={{ width: DETAIL_COL_WIDTH, margin: 8 }}
+                style={{ width: detailColWidth, margin: 8 }}
                 className="rounded-2xl overflow-hidden bg-card"
               >
                 <View style={{ width: '100%', aspectRatio: 0.75 }}>
