@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { images } from '../../constants'
 import FormField from '../../components/FormField'
 import CustomButton from '../../components/CustomButton'
+import PrivacyLink from '../../components/PrivacyLink'
 import { router } from 'expo-router'
 import { supabase } from '../../lib/supabase'
 import SalonLogo from '../../components/SalonLogo';
@@ -135,6 +136,8 @@ const SignIn = () => {
             textStyles=""
             isLoading={isSubmitting}
           />
+
+          <PrivacyLink containerStyles="mt-4" />
 
         </View>
       </ScrollView>

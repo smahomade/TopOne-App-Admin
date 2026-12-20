@@ -2,6 +2,7 @@
 import { Alert, View, Text, TextInput, TouchableOpacity, ActivityIndicator, AppState } from 'react-native'
 import { supabase } from '../lib/supabase'
 import { getStaffCode } from '../lib/staff'
+import PrivacyLink from './PrivacyLink'
 
 AppState.addEventListener('change', (state) => {
   if (state === 'active') {
@@ -101,6 +102,8 @@ export default function Auth() {
           <Text className="text-cream font-psemibold text-base">Sign In</Text>
         )}
       </TouchableOpacity>
+
+      <PrivacyLink containerStyles="mt-4" />
     </View>
   );
 }

@@ -5,6 +5,7 @@ import { Session } from '@supabase/supabase-js';
 import { router } from 'expo-router';
 import FormField from '../components/FormField';
 import PhoneField, { isFullPhoneNumber } from '../components/PhoneField';
+import PrivacyLink from '../components/PrivacyLink';
 
 export default function Account({ session }: { session: Session }) {
   const [loading, setLoading] = useState(true);
@@ -186,6 +187,8 @@ export default function Account({ session }: { session: Session }) {
         >
           <Text className="text-danger font-psemibold text-base">Sign Out</Text>
         </TouchableOpacity>
+
+        <PrivacyLink containerStyles="mt-4" />
 
       </View>
     </ScrollView>
