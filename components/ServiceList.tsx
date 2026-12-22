@@ -1,7 +1,25 @@
 import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 
-const ServiceList = ({ servicesData, selectedCategory, handleDetails, handleDeleteService }) => {
+// The same shape as in RolesModal, which opens from the Details button.
+type RoleItem = { id: string | null; role: string; price: number | null };
+type ServiceGroup = {
+  service: string;
+  mainCategory: string;
+  serviceCategory?: string | null;
+  duration?: number | null;
+  sortOrder?: number | null;
+  roles: RoleItem[];
+};
+
+type ServiceListProps = {
+  servicesData: Record<string, ServiceGroup[]>;
+  selectedCategory: string;
+  handleDetails: (group: ServiceGroup) => void;
+  handleDeleteService: (group: ServiceGroup) => void;
+};
+
+const ServiceList = ({ servicesData, selectedCategory, handleDetails, handleDeleteService }: ServiceListProps) => {
   const items = servicesData[selectedCategory] ?? [];
 
   if (items.length === 0) {
