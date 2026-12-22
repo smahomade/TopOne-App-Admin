@@ -9,9 +9,11 @@ import {
   ActivityIndicator,
   Alert,
   ScrollView,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import React, { useEffect, useState, useCallback } from 'react';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { images, icons } from '../../constants';
 import { router, useFocusEffect } from 'expo-router';
 import { supabase } from '../../lib/supabase';
@@ -19,6 +21,15 @@ import * as ImagePicker from 'expo-image-picker';
 import { useLocation } from '../../context/LocationContext';
 import SalonLogo from '../../components/SalonLogo';
 import ChangeLogoModal from '../../components/ChangeLogoModal';
+import OfferFields from '../../components/OfferFields';
+import {
+  EMPTY_OFFER,
+  getOfferColumns,
+  getOfferProblem,
+  readOfferDraft,
+  type OfferColumns,
+  type OfferDraft,
+} from '../../lib/bannerOffer';
 
 type Banner = {
   id: string;
@@ -28,7 +39,7 @@ type Banner = {
   image_url: string;
   sort_order: number;
   text_align: 'left' | 'right';
-};
+} & OfferColumns;
 
 const STORAGE_BUCKET = 'images';
 
@@ -36,6 +47,7 @@ const Home = () => {
   const { selectedLocationId, selectedLocationName, locations, setSelectedLocation, refreshLocations } = useLocation();
   const [locationPickerVisible, setLocationPickerVisible] = useState(false);
   const [logoModalVisible, setLogoModalVisible] = useState(false);
+  const { top: topInset } = useSafeAreaInsets();
 
   const [userName, setUserName] = useState('Guest');
   const [banners, setBanners] = useState<Banner[]>([]);
@@ -56,12 +68,14 @@ const Home = () => {
   const [newLongDesc, setNewLongDesc] = useState('');
   const [newImageUri, setNewImageUri] = useState<string | null>(null);
   const [newAlign, setNewAlign] = useState<'left' | 'right'>('left');
+  const [newOffer, setNewOffer] = useState<OfferDraft>(EMPTY_OFFER);
   const [adding, setAdding] = useState(false);
 
   // Edit alignment
   const [editAlign, setEditAlign] = useState<'left' | 'right'>('left');
   const [editLongDesc, setEditLongDesc] = useState('');
   const [editSortOrder, setEditSortOrder] = useState('');
+  const [editOffer, setEditOffer] = useState<OfferDraft>(EMPTY_OFFER);
 
   // Bucket picker state
   const [bucketModal, setBucketModal] = useState(false);
@@ -123,7 +137,7 @@ const Home = () => {
     try {
       const { data, error } = await supabase
         .from('banners')
-        .select('id, title, description, long_description, image_url, sort_order, text_align')
+        .select('id, title, description, long_description, image_url, sort_order, text_align, discount_percent, discount_targets, new_clients_only, ends_on')
         .eq('location_id', selectedLocationId)
         .order('sort_order', { ascending: true });
 
@@ -147,6 +161,7 @@ const Home = () => {
     setEditImageUri(null);
     setEditAlign(banner.text_align ?? 'left');
     setEditSortOrder(String(banner.sort_order ?? ''));
+    setEditOffer(readOfferDraft(banner));
     setEditModal(true);
   };
 
@@ -156,6 +171,7 @@ const Home = () => {
     setNewLongDesc('');
     setNewImageUri(null);
     setNewAlign('left');
+    setNewOffer(EMPTY_OFFER);
     setAddModal(true);
   };
 
@@ -260,6 +276,12 @@ const Home = () => {
       return;
     }
 
+    const offerProblem = getOfferProblem(editOffer);
+    if (offerProblem) {
+      Alert.alert(offerProblem.title, offerProblem.message);
+      return;
+    }
+
     setSaving(true);
 
     try {
@@ -283,6 +305,7 @@ const Home = () => {
           image_url,
           text_align: editAlign,
           sort_order: editSortOrder.trim() !== '' ? Number(editSortOrder) : editing.sort_order,
+          ...getOfferColumns(editOffer),
         })
         .eq('id', editing.id);
 
@@ -312,6 +335,12 @@ const Home = () => {
       return;
     }
 
+    const offerProblem = getOfferProblem(newOffer);
+    if (offerProblem) {
+      Alert.alert(offerProblem.title, offerProblem.message);
+      return;
+    }
+
     setAdding(true);
 
     try {
@@ -331,6 +360,7 @@ const Home = () => {
         sort_order: nextOrder,
         text_align: newAlign,
         location_id: selectedLocationId,
+        ...getOfferColumns(newOffer),
       });
 
       if (error) throw error;
@@ -529,7 +559,15 @@ const Home = () => {
       />
 
       <Modal visible={addModal} transparent animationType="slide">
-        <View className="flex-1 justify-end" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
+        {/* Scrolls and moves up for the keyboard, so every field can be reached. */}
+        <KeyboardAvoidingView
+          style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' }}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', paddingTop: topInset + 12 }}
+        >
           <View className="bg-card rounded-t-2xl px-5 pt-5 pb-8">
             <View className="w-10 h-1 bg-field rounded-full self-center mb-5" />
             <Text className="text-ink font-psemibold text-xl mb-4">Add Banner</Text>
@@ -637,6 +675,12 @@ const Home = () => {
               </TouchableOpacity>
             </View>
 
+            <OfferFields
+              locationId={selectedLocationId}
+              offer={newOffer}
+              onChange={(changes) => setNewOffer((offer) => ({ ...offer, ...changes }))}
+            />
+
             <TouchableOpacity
               onPress={addBanner}
               disabled={adding}
@@ -653,12 +697,21 @@ const Home = () => {
               <Text className="text-muted font-pregular">Cancel</Text>
             </TouchableOpacity>
           </View>
-        </View>
+        </ScrollView>
+        </KeyboardAvoidingView>
         {bucketPickerModal}
       </Modal>
 
       <Modal visible={editModal} transparent animationType="slide">
-        <View className="flex-1 justify-end" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
+        {/* Scrolls and moves up for the keyboard, so every field can be reached. */}
+        <KeyboardAvoidingView
+          style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' }}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', paddingTop: topInset + 12 }}
+        >
           <View className="bg-card rounded-t-2xl px-5 pt-5 pb-8">
             <View className="w-10 h-1 bg-field rounded-full self-center mb-5" />
             <Text className="text-ink font-psemibold text-xl mb-4">Edit Banner</Text>
@@ -768,6 +821,12 @@ const Home = () => {
               </TouchableOpacity>
             </View>
 
+            <OfferFields
+              locationId={selectedLocationId}
+              offer={editOffer}
+              onChange={(changes) => setEditOffer((offer) => ({ ...offer, ...changes }))}
+            />
+
             <TouchableOpacity
               onPress={saveChanges}
               disabled={saving}
@@ -788,7 +847,8 @@ const Home = () => {
               <Text className="text-muted font-pregular">Cancel</Text>
             </TouchableOpacity>
           </View>
-        </View>
+        </ScrollView>
+        </KeyboardAvoidingView>
         {bucketPickerModal}
       </Modal>
       {/* Location picker modal */}
