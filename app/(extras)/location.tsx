@@ -12,7 +12,7 @@
   Switch,
 } from 'react-native';
 import React, { useEffect, useState } from 'react';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { images, icons } from '../../constants';
 import { supabase } from '../../lib/supabase';
@@ -48,6 +48,7 @@ const defaultSchedule = (): DaySchedule[] =>
 const STORAGE_BUCKET = 'images';
 
 const Location = () => {
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const [locations, setLocations] = useState<LocationItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -473,13 +474,15 @@ const Location = () => {
   );
 
   return (
-    <SafeAreaView className="bg-cream flex-1">
+    // No bottom edge: the list runs to the bottom of the screen, and its last
+    // card stops above the phone's bottom bar.
+    <SafeAreaView edges={['top', 'left', 'right']} className="bg-cream flex-1">
       <FlatList
         data={locations}
         keyExtractor={(item) => item.id}
         renderItem={renderLocation}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 32 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}
         ListHeaderComponent={() => (
           <View className="px-4 pt-6 pb-4">
             <TouchableOpacity

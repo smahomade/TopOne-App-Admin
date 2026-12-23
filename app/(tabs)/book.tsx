@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useCallback, useRef } from 'react';
+﻿import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import { useFocusEffect, useIsFocused } from 'expo-router';
 import {
   AppState,
@@ -17,11 +17,15 @@ import {
   Modal,
   Linking,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 import { supabase } from '../../lib/supabase';
 import { images, icons } from '../../constants';
 import { useLocation } from '../../context/LocationContext';
 import SalonLogo from '../../components/SalonLogo';
+
+// No bottom edge: the tab bar already leaves room for the phone's bottom bar,
+// and leaving it twice cut the page off above the tabs.
+const PAGE_EDGES: Edge[] = ['top', 'left', 'right'];
 
 
 const generateUUID = (): string =>
@@ -113,6 +117,8 @@ const Book = () => {
   // Admin: open thread
   const [selectedConv, setSelectedConv] = useState<Conversation | null>(null);
   const [convMessages, setConvMessages] = useState<Message[]>([]);
+  // Newest first, for the upside-down list the open conversation uses.
+  const newestFirst = useMemo(() => [...convMessages].reverse(), [convMessages]);
   const adminListRef = useRef<FlatList>(null);
 
   // Confirm dialog
@@ -468,7 +474,7 @@ const Book = () => {
             const isOpen = !!open && msg.conversation_id === open.conversation_id;
             if (isOpen) {
               setConvMessages(addOnce);
-              setTimeout(() => adminListRef.current?.scrollToEnd({ animated: true }), 100);
+              setTimeout(() => adminListRef.current?.scrollToOffset({ offset: 0, animated: true }), 100);
             }
             if (isOpen && onScreenRef.current && !msg.sender_is_admin && !msg.is_read) {
               // Staff are looking at it, so it shouldn't count as unread.
@@ -653,7 +659,7 @@ const Book = () => {
 
   if (loading) {
     return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: '#F4F1EC', alignItems: 'center', justifyContent: 'center' }}>
+      <SafeAreaView edges={PAGE_EDGES} style={{ flex: 1, backgroundColor: '#F4F1EC', alignItems: 'center', justifyContent: 'center' }}>
         <ActivityIndicator size="large" color="#1A1817" />
       </SafeAreaView>
     );
@@ -661,7 +667,7 @@ const Book = () => {
 
   if (!userId) {
     return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: '#F4F1EC', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 }}>
+      <SafeAreaView edges={PAGE_EDGES} style={{ flex: 1, backgroundColor: '#F4F1EC', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 }}>
         <Text style={{ color: '#6B635A', fontSize: 16, textAlign: 'center' }}>
           Please sign in to access messages.
         </Text>
@@ -672,7 +678,7 @@ const Book = () => {
   
   if (isAdmin && selectedConv) {
     return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: '#F4F1EC' }}>
+      <SafeAreaView edges={PAGE_EDGES} style={{ flex: 1, backgroundColor: '#F4F1EC' }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#E4DDD3' }}>
           <TouchableOpacity onPress={() => { setSelectedConv(null); setConvMessages([]); }} style={{ marginRight: 12 }}>
             <Image source={icons.leftArrow} style={{ width: 22, height: 22 }} tintColor="#1A1817" resizeMode="contain" />
@@ -723,11 +729,15 @@ const Book = () => {
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={0}>
           <FlatList
             ref={adminListRef}
-            data={convMessages}
+            // Upside down, so it starts at the newest message and stays there
+            // when the keyboard opens. (Scrolling to the end instead stopped
+            // at the tenth message, hiding the newest ones.)
+            inverted
+            data={newestFirst}
             keyExtractor={(m) => m.id}
             renderItem={({ item }) => renderBubble(item)}
-            contentContainerStyle={{ paddingVertical: 12 }}
-            onContentSizeChange={() => adminListRef.current?.scrollToEnd({ animated: false })}
+            // flex-end is the top here: a short conversation starts at the top.
+            contentContainerStyle={{ paddingVertical: 12, flexGrow: 1, justifyContent: 'flex-end' }}
             ListEmptyComponent={
               <View style={{ alignItems: 'center', paddingTop: 40 }}>
                 <Text style={{ color: '#8A8178', fontSize: 14 }}>No messages yet.</Text>
@@ -749,7 +759,7 @@ const Book = () => {
   
   if (isAdmin) {
     return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: '#F4F1EC' }}>
+      <SafeAreaView edges={PAGE_EDGES} style={{ flex: 1, backgroundColor: '#F4F1EC' }}>
         <View style={{ alignItems: 'center', paddingTop: 8, paddingBottom: 12 }}>
           <SalonLogo style={{ width: 160, height: 64 }} resizeMode="contain"
           />
@@ -854,7 +864,7 @@ const Book = () => {
 
   if (activeConvId) {
     return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: '#F4F1EC' }}>
+      <SafeAreaView edges={PAGE_EDGES} style={{ flex: 1, backgroundColor: '#F4F1EC' }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#E4DDD3' }}>
           <TouchableOpacity
             onPress={() =>
@@ -907,7 +917,7 @@ const Book = () => {
 
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: '#F4F1EC' }}>
+    <SafeAreaView edges={PAGE_EDGES} style={{ flex: 1, backgroundColor: '#F4F1EC' }}>
       <View style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: '#E4DDD3' }}>
         <Text style={{ color: '#1A1817', fontSize: 28, fontFamily: 'PlayfairDisplay-SemiBold' }}>Messages</Text>
       </View>

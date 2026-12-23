@@ -359,7 +359,9 @@ const Services = () => {
   );
 
   return (
-    <SafeAreaView className="bg-cream flex-1">
+    // No bottom edge: the tab bar already leaves room for the phone's bottom
+    // bar, and leaving it twice cut the page off above the tabs.
+    <SafeAreaView edges={['top', 'left', 'right']} className="bg-cream flex-1">
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
 
         {/* Header */}
