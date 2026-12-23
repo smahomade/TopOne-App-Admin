@@ -1,0 +1,65 @@
+name: Build the iPhone app's shell
+
+# The shell is the part of the app that only changes with its packages or
+# settings. It takes about 25 minutes to build on one of GitHub's Macs, so it's
+# built once and kept. The full test (iphone-full-test.yml) puts the app's
+# current screens into it, which takes a minute.
+#
+# It's built with the address of the test's pretend server and a made-up key,
+# so it can't reach the salon's real data.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [iphone-full-test]
+    paths:
+      - app.json
+      - package-lock.json
+      - .github/workflows/iphone-shell.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build the shell
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      EXPO_PUBLIC_SUPABASE_URL: http://localhost:54999
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: pretend-key
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install packages
+        run: npm ci
+
+      - name: Generate the iOS project
+        run: npx expo prebuild --platform ios
+
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          workspace="$(ls -d ios/*.xcworkspace | head -1)"
+          scheme="$(basename "$workspace" .xcworkspace)"
+          xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet
+
+      # Zipped with ditto so the app keeps its file permissions on the way
+      - name: Pack the shell
+        run: |
+          app="$(ls -d build/Build/Products/Release-iphonesimulator/*.app | head -1)"
+          echo "Packing $app"
+          ditto -c -k --keepParent "$app" simulator-app.zip
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: simulator-app
+          path: simulator-app.zip
+          retention-days: 30
