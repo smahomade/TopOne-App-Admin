@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, TextInput, TouchableOpacity, ScrollView } from 'react-native';
+import { ActivityIndicator, View, Text, TextInput, TouchableOpacity, ScrollView } from 'react-native';
 
 const inputField = (value: string, setter: (v: string) => void, placeholder: string, numeric = false) => (
   <TextInput
@@ -28,6 +28,7 @@ const AddServiceForm = ({
   setRole,
   setDuration,
   handleAddService,
+  adding,
   setShowAddForm,
 }: {
   mainCategory: string;
@@ -45,6 +46,7 @@ const AddServiceForm = ({
   setRole: (v: string) => void;
   setDuration: (v: string) => void;
   handleAddService: () => void;
+  adding: boolean;
   setShowAddForm: (v: boolean) => void;
 }) => {
   return (
@@ -113,9 +115,14 @@ const AddServiceForm = ({
 
       <TouchableOpacity
         onPress={handleAddService}
+        disabled={adding}
         className="bg-ink rounded-xl py-4 items-center mt-1"
       >
-        <Text className="text-cream font-psemibold text-base">Submit Service</Text>
+        {adding ? (
+          <ActivityIndicator color="#F4F1EC" />
+        ) : (
+          <Text className="text-cream font-psemibold text-base">Submit Service</Text>
+        )}
       </TouchableOpacity>
 
       <TouchableOpacity

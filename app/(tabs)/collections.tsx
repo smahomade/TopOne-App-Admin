@@ -18,8 +18,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '../../lib/supabase';
+import { getErrorText } from '../../lib/errors';
+import { readPhoto } from '../../lib/photo';
+import { useRetryOnReturn } from '../../lib/useRetryOnReturn';
 import { icons, images } from '../../constants';
 import ConfirmModal from '../../components/ConfirmModal';
+import LoadProblem from '../../components/LoadProblem';
 import SalonLogo from '../../components/SalonLogo';
 
 const BUCKET = 'collection';
@@ -55,6 +59,9 @@ const getGroupKey = (group: { title?: string | null; year?: string | number | nu
 
 const CATEGORIES = ['mens', 'ladies'];
 
+// The database only keeps a whole number.
+const isYear = (text: string) => /^\d{4}$/.test(text.trim());
+
 const Collections = () => {
   // Read the width on every render, so the photo grid resizes when an iPad
   // turns or its window is resized. 48 = the list's side padding plus each
@@ -64,6 +71,7 @@ const Collections = () => {
 
   const [entries, setEntries] = useState<CollectionEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   // Detail modal
   const [detailGroup, setDetailGroup] = useState<YearGroup | null>(null);
@@ -119,22 +127,18 @@ const Collections = () => {
 
   const fetchEntries = async () => {
     setLoading(true);
-    try {
-      const { data, error } = await supabase
-        .from('collections')
-        .select('id, year, title, subtitle, category, image_url, sort_order, show_year, show_captions, caption')
-        .order('year', { ascending: false })
-        // Same order inside a bundle as the customer app, so the cover matches.
-        .order('created_at', { ascending: true });
+    const { data, error } = await supabase
+      .from('collections')
+      .select('id, year, title, subtitle, category, image_url, sort_order, show_year, show_captions, caption')
+      .order('year', { ascending: false })
+      // Same order inside a bundle as the customer app, so the cover matches.
+      .order('created_at', { ascending: true });
 
-      if (error) throw error;
-      setEntries(data ?? []);
-    } catch (err: any) {
-      console.error('Error fetching collections:', err.message);
-    } finally {
-      setLoading(false);
-    }
+    setLoadFailed(!!error);
+    if (!error) setEntries(data ?? []);
+    setLoading(false);
   };
+  useRetryOnReturn(loadFailed, fetchEntries);
 
   // Group entries by title
   const yearGroups = useMemo<YearGroup[]>(() => {
@@ -207,18 +211,17 @@ const Collections = () => {
 
       setBucketImages(images);
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Could not load bucket images.');
+      Alert.alert("Couldn't load the uploads", getErrorText(err, 'Try again.'));
       setBucketModal(false);
     } finally {
       setLoadingBucket(false);
     }
   };
 
-  const uploadImage = async (localUri: string, year: string) => {    const fileName = `${year}/${Date.now()}.jpg`;
-    const response = await fetch(localUri);
-    // The photo's bytes, as Supabase asks for on phones: a Blob upload can
-    // arrive empty or fail outright from an iPhone.
-    const fileData = await response.arrayBuffer();
+  const uploadImage = async (localUri: string, year: string) => {
+    // Not in a folder: "Choose from uploads" only lists the ones at the top.
+    const fileName = `${year}-${Date.now()}.jpg`;
+    const fileData = await readPhoto(localUri);
     const { error } = await supabase.storage
       .from(BUCKET)
       .upload(fileName, fileData, { contentType: 'image/jpeg', upsert: true });
@@ -228,6 +231,7 @@ const Collections = () => {
 
   const handleAdd = async () => {
     if (!(newYear ?? '').trim()) return Alert.alert('Year required', 'Please enter a collection year.');
+    if (!isYear(newYear)) return Alert.alert('Check the year', 'Type it like 2025.');
     if (!newTitle.trim()) return Alert.alert('Title required', 'Please enter a title.');
     if (!newImageUri) return Alert.alert('Image required', 'Please select an image.');
 
@@ -271,10 +275,17 @@ const Collections = () => {
       setNewCategory('mens'); setNewImageUri(null); setShowNewYearInput(false); setLockedYear(null); setLockedTitle(null);
       fetchEntries(); // background refresh to get real id and sort_order
     } catch (err: any) {
-      Alert.alert('Upload failed', err?.message || 'Could not add image.');
+      Alert.alert('Upload failed', getErrorText(err, 'Could not add image.'));
     } finally {
       setAdding(false);
     }
+  };
+
+  const closeAdd = () => {
+    if (adding) return;
+    setAddModal(false);
+    setNewYear(''); setNewTitle(''); setNewSubtitle('');
+    setNewCategory('mens'); setNewImageUri(null); setShowNewYearInput(false); setLockedYear(null); setLockedTitle(null);
   };
 
   // Opens the "Remove image?" pop-up for this image.
@@ -296,7 +307,7 @@ const Collections = () => {
     try {
       const { error } = await supabase.from('collections').delete().eq('id', id);
       if (error) {
-        setRemoveImageError(`Couldn't remove it: ${error.message}`);
+        setRemoveImageError(`Couldn't remove it. ${getErrorText(error, 'Try again.')}`);
         return;
       }
       setEntries(prev => prev.filter(e => e.id !== id));
@@ -325,10 +336,17 @@ const Collections = () => {
   const handleSaveBundle = async () => {
     if (!editingBundle) return;
     if (!editBundleTitle.trim()) return Alert.alert('Title required', 'Please enter a collection title.');
+    // A hidden year can't be typed in, so it's left as it was.
+    if (editBundleShowYear && !isYear(editBundleYear)) {
+      return Alert.alert('Check the year', 'Type it like 2025, or tap "Shown" to hide it from customers.');
+    }
+    if (!/^\d{0,4}$/.test(editBundleSortOrder.trim())) {
+      return Alert.alert('Check the sort order', 'Type a whole number, like 2.');
+    }
     setEditBundleSaving(true);
     try {
       const updates: Record<string, any> = {
-        year: String(editBundleYear ?? '').trim(),
+        year: editBundleYear.trim() || null,
         title: editBundleTitle.trim(),
         subtitle: editBundleSubtitle.trim(),
         sort_order: editBundleSortOrder.trim() !== '' ? Number(editBundleSortOrder) : 0,
@@ -342,11 +360,11 @@ const Collections = () => {
       if (error) throw error;
       setEditBundleModal(false);
       if (detailGroup?.year === editingBundle.year) {
-        setDetailGroup(prev => prev ? { ...prev, year: updates.year, title: updates.title, subtitle: updates.subtitle, show_captions: updates.show_captions } : prev);
+        setDetailGroup(prev => prev ? { ...prev, year: updates.year ?? '', title: updates.title, subtitle: updates.subtitle, show_captions: updates.show_captions } : prev);
       }
       await fetchEntries();
     } catch (err: any) {
-      Alert.alert('Save failed', err?.message || 'Could not update bundle.');
+      Alert.alert('Save failed', getErrorText(err, 'Could not update bundle.'));
     } finally {
       setEditBundleSaving(false);
     }
@@ -369,7 +387,7 @@ const Collections = () => {
         : supabase.from('collections').delete().eq('year', editingBundle.year);
       const { error } = await deleteQ;
       if (error) {
-        setDeleteBundleError(`Couldn't delete it: ${error.message}`);
+        setDeleteBundleError(`Couldn't delete it. ${getErrorText(error, 'Try again.')}`);
         return;
       }
       setConfirmDeleteBundle(false);
@@ -425,7 +443,7 @@ const Collections = () => {
       } : prev);
       closeEditImage();
     } catch (err: any) {
-      Alert.alert('Save failed', err?.message || 'Could not update image.');
+      Alert.alert('Save failed', getErrorText(err, 'Could not update image.'));
     } finally {
       setEditImageSaving(false);
     }
@@ -473,7 +491,7 @@ const Collections = () => {
   // frozen. So "Choose from uploads" sits inside the Add and Edit image
   // sheets, and those sit inside the open bundle when one is open.
   const bucketPickerModal = (
-    <Modal visible={bucketModal} transparent animationType="slide">
+    <Modal visible={bucketModal} transparent animationType="slide" onRequestClose={() => setBucketModal(false)}>
       <View className="flex-1 justify-end" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
         <View className="bg-card rounded-t-2xl px-5 pt-5 pb-8" style={{ maxHeight: '75%' }}>
           <View className="w-10 h-1 bg-field rounded-full self-center mb-5" />
@@ -524,10 +542,13 @@ const Collections = () => {
   );
 
   const addImageModal = (
-    <Modal visible={addModal} transparent animationType="slide">
+    <Modal visible={addModal} transparent animationType="slide" onRequestClose={closeAdd}>
       <View className="flex-1 justify-end" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
+        {/* An iPhone scrolls to the box being typed in, above the keyboard.
+            Android makes room for the keyboard by itself in a pop-up. */}
         <ScrollView
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
           contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end' }}
         >
           <View className="bg-card rounded-t-2xl px-5 pt-5 pb-8">
@@ -543,9 +564,9 @@ const Collections = () => {
               {newImageUri ? (
                 <>
                   <Image source={{ uri: newImageUri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
-                  <View className="absolute inset-0 items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,0.35)' }}>
+                  <View className="items-center justify-center" style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.35)' }}>
                     <Image source={icons.upload} className="w-6 h-6 mb-1" tintColor="#fff" resizeMode="contain" />
-                    <Text className="text-ink font-pregular text-sm">Tap to change</Text>
+                    <Text className="text-white font-pregular text-sm">Tap to change</Text>
                   </View>
                 </>
               ) : (
@@ -575,6 +596,19 @@ const Collections = () => {
               <>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-3">
                   <View className="flex-row">
+                    {/* First, or it's hidden past the edge once there are a few. */}
+                    <TouchableOpacity
+                      onPress={() => { setShowNewYearInput(true); setNewTitle(''); setNewYear(''); }}
+                      className="py-2 px-4 rounded-xl mr-2 items-center justify-center"
+                      style={{ backgroundColor: showNewYearInput ? '#1A1817' : '#EDE8E1' }}
+                    >
+                      <Text
+                        className="font-psemibold text-sm"
+                        style={{ color: showNewYearInput ? '#F4F1EC' : '#6B635A' }}
+                      >
+                        + New
+                      </Text>
+                    </TouchableOpacity>
                     {yearGroups.map((g) => {
                       const label = g.title || g.year;
                       const selected = newTitle === g.title && !!g.title && !showNewYearInput;
@@ -594,18 +628,6 @@ const Collections = () => {
                         </TouchableOpacity>
                       );
                     })}
-                    <TouchableOpacity
-                      onPress={() => { setShowNewYearInput(true); setNewTitle(''); setNewYear(''); }}
-                      className="py-2 px-4 rounded-xl items-center justify-center"
-                      style={{ backgroundColor: showNewYearInput ? '#1A1817' : '#EDE8E1' }}
-                    >
-                      <Text
-                        className="font-psemibold text-sm"
-                        style={{ color: showNewYearInput ? '#F4F1EC' : '#6B635A' }}
-                      >
-                        + New
-                      </Text>
-                    </TouchableOpacity>
                   </View>
                 </ScrollView>
                 {showNewYearInput && (
@@ -670,14 +692,7 @@ const Collections = () => {
               )}
             </TouchableOpacity>
 
-            <TouchableOpacity
-              onPress={() => {
-                setAddModal(false);
-                setNewYear(''); setNewTitle(''); setNewSubtitle('');
-                setNewCategory('mens'); setNewImageUri(null); setShowNewYearInput(false); setLockedYear(null); setLockedTitle(null);
-              }}
-              className="items-center py-2"
-            >
+            <TouchableOpacity onPress={closeAdd} className="items-center py-2">
               <Text className="text-muted font-pregular">Cancel</Text>
             </TouchableOpacity>
           </View>
@@ -689,11 +704,12 @@ const Collections = () => {
 
   const editImageModal = editImageId === null ? null : (
     <Modal visible={true} transparent animationType="slide" onRequestClose={closeEditImage}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? undefined : 'height'}>
       <View className="flex-1 justify-end" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
         <View className="bg-card rounded-t-2xl" style={{ maxHeight: '92%' }}>
         <ScrollView
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: 32 }}
         >
@@ -712,9 +728,9 @@ const Collections = () => {
               style={{ width: '100%', height: '100%' }}
               resizeMode="cover"
             />
-            <View className="absolute inset-0 items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,0.45)' }}>
+            <View className="items-center justify-center" style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.45)' }}>
               <Image source={icons.upload} className="w-6 h-6 mb-1" tintColor="#fff" resizeMode="contain" />
-              <Text className="text-ink font-pregular text-sm">{editImageUri ? 'Tap to change' : 'Tap to replace'}</Text>
+              <Text className="text-white font-pregular text-sm">{editImageUri ? 'Tap to change' : 'Tap to replace'}</Text>
             </View>
           </TouchableOpacity>
 
@@ -776,9 +792,14 @@ const Collections = () => {
     // No bottom edge: the tab bar already leaves room for the phone's bottom
     // bar, and leaving it twice cut the page off above the tabs.
     <SafeAreaView edges={['top', 'left', 'right']} className="bg-cream flex-1">
-      {loading ? (
+      {/* A list that's already here stays while it refreshes. */}
+      {loading && entries.length === 0 ? (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
           <ActivityIndicator size="large" color="#1A1817" />
+        </View>
+      ) : loadFailed && entries.length === 0 ? (
+        <View style={{ flex: 1, justifyContent: 'center' }}>
+          <LoadProblem title="Your collections couldn't be loaded" onRetry={fetchEntries} />
         </View>
       ) : (
         <FlatList
@@ -823,7 +844,15 @@ const Collections = () => {
       )}
 
       {/* ─── Detail Modal ─────────────────────────────────────── */}
-      <Modal visible={!!detailGroup} animationType="slide">
+      {/* Android keeps a grey strip behind the clock and the bottom bar unless
+          the pop-up is allowed to draw there. */}
+      <Modal
+        visible={!!detailGroup}
+        animationType="slide"
+        statusBarTranslucent
+        navigationBarTranslucent
+        onRequestClose={() => setDetailGroup(null)}
+      >
         <SafeAreaView className="bg-cream flex-1">
           {/* Detail header */}
           <View className="px-4 pt-4 pb-3 flex-row items-center">
@@ -933,12 +962,14 @@ const Collections = () => {
 
       {/* ─── Edit Bundle Modal ─────────────────────────────── */}
       <Modal visible={editBundleModal} transparent animationType="slide" onRequestClose={() => setEditBundleModal(false)}>
-        {/* Shrinks the sheet to the space above the keyboard; the fields scroll inside it. */}
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        {/* Android shrinks the sheet to the space above the keyboard; an iPhone
+            scrolls to the box being typed in. */}
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? undefined : 'height'}>
         <View className="flex-1 justify-end" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
           <View className="bg-card rounded-t-2xl" style={{ maxHeight: '92%' }}>
           <ScrollView
             keyboardShouldPersistTaps="handled"
+            automaticallyAdjustKeyboardInsets
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: 32 }}
           >

@@ -1,7 +1,8 @@
-﻿import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
-import { useFocusEffect, useIsFocused } from 'expo-router';
+﻿import React, { useMemo, useState, useEffect, useRef } from 'react';
+import { useIsFocused } from 'expo-router';
 import {
   AppState,
+  BackHandler,
   View,
   Text,
   FlatList,
@@ -21,6 +22,9 @@ import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 import { supabase } from '../../lib/supabase';
 import { images, icons } from '../../constants';
 import { useLocation } from '../../context/LocationContext';
+import { getErrorText } from '../../lib/errors';
+import { getStaffCode } from '../../lib/staff';
+import LoadProblem from '../../components/LoadProblem';
 import SalonLogo from '../../components/SalonLogo';
 
 // No bottom edge: the tab bar already leaves room for the phone's bottom bar,
@@ -87,6 +91,27 @@ const dialableNumber = (phone: string | null) => {
   return /^\+\d{8,15}$/.test(compact) || /^0\d{9,10}$/.test(compact) ? compact : null;
 };
 
+// Adds the messages that aren't in the list yet, oldest first.
+const addMessages = (current: Message[], extra: Message[]) => {
+  const known = new Set(current.map((m) => m.id));
+  const added = extra.filter((m) => !known.has(m.id));
+  if (added.length === 0) return current;
+  return [...current, ...added].sort(
+    (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+  );
+};
+
+// Supabase returns at most 1,000 rows per request.
+const PAGE_SIZE = 1000;
+// Ids go in the web address of a request, which can only be so long.
+const IDS_PER_REQUEST = 100;
+
+const inGroups = (ids: string[]) => {
+  const groups: string[][] = [];
+  for (let i = 0; i < ids.length; i += IDS_PER_REQUEST) groups.push(ids.slice(i, i + IDS_PER_REQUEST));
+  return groups;
+};
+
 const callCustomer = (phone: string) => {
   Linking.openURL(`tel:${phone}`).catch(() =>
     Alert.alert("Couldn't start a call", `This device can't make phone calls. The number is ${phone}.`)
@@ -99,8 +124,12 @@ const Book = () => {
   const [userId, setUserId] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [inputText, setInputText] = useState('');
+  // Who's signed in couldn't be checked, for example with no internet.
+  const [startFailed, setStartFailed] = useState(false);
   const [sending, setSending] = useState(false);
+  // What's typed but not sent yet, kept per conversation: a half-written reply
+  // must never turn up in another customer's box.
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
 
   // Customer: conversation list
   const [userConversations, setUserConversations] = useState<UserConversation[]>([]);
@@ -112,11 +141,13 @@ const Book = () => {
 
   // Admin: conversation list
   const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [loadingConvs, setLoadingConvs] = useState(false);
+  const [listState, setListState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [refreshing, setRefreshing] = useState(false);
   const [filterLocationId, setFilterLocationId] = useState<string | null>(null);
   // Admin: open thread
   const [selectedConv, setSelectedConv] = useState<Conversation | null>(null);
   const [convMessages, setConvMessages] = useState<Message[]>([]);
+  const [threadState, setThreadState] = useState<'loading' | 'ready' | 'failed'>('loading');
   // Newest first, for the upside-down list the open conversation uses.
   const newestFirst = useMemo(() => [...convMessages].reverse(), [convMessages]);
   const adminListRef = useRef<FlatList>(null);
@@ -133,6 +164,15 @@ const Book = () => {
   const activeConvIdRef = useRef<string | null>(null);
   useEffect(() => { selectedConvRef.current = selectedConv; }, [selectedConv]);
   useEffect(() => { activeConvIdRef.current = activeConvId; }, [activeConvId]);
+
+  const draftId = (isAdmin ? selectedConv?.conversation_id : activeConvId) ?? null;
+  const inputText = (draftId && drafts[draftId]) || '';
+  const setDraft = (conversationId: string, text: string) =>
+    setDrafts((prev) => ({ ...prev, [conversationId]: text }));
+  // Puts a message that couldn't be sent back in its own conversation's box,
+  // ahead of anything typed there since.
+  const restoreDraft = (conversationId: string, text: string) =>
+    setDrafts((prev) => ({ ...prev, [conversationId]: [text, prev[conversationId]].filter(Boolean).join('\n') }));
 
   // Whether staff can actually see this screen: it's the open tab and the app
   // is in the foreground. Read by the realtime handler too.
@@ -151,39 +191,35 @@ const Book = () => {
 
   useEffect(() => { initUser(); }, []);
 
-  // Refresh admin conversation list every time the tab is focused
-  useFocusEffect(
-    useCallback(() => {
-      if (isAdmin) fetchConversations({ silent: true });
-    }, [isAdmin])
-  );
+  // Tries again when staff come back to this page after it couldn't start, or
+  // after signing in on the Profile tab.
+  useEffect(() => {
+    if (onScreen && !loading && !userId) initUser();
+  }, [onScreen]);
 
   const initUser = async () => {
+    setLoading(true);
+    setStartFailed(false);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session?.user) { setLoading(false); return; }
+      const { data: { session }, error } = await supabase.auth.getSession();
+      if (error) throw error;
+      if (!session?.user) return;
       const uid = session.user.id;
+
+      // Fails when the code can't be read. Taking that for "not staff" showed
+      // staff the customer's page whenever the internet was down.
+      const admin = (await getStaffCode(uid)) !== null;
+      setIsAdmin(admin);
       setUserId(uid);
 
-      const { data: profile } = await supabase
-        .from('profiles').select('admin_code').eq('id', uid).single();
-
-      const admin = !!(profile?.admin_code);
-      setIsAdmin(admin);
-
-      if (admin) {
-        await fetchConversations();
-      } else {
-        await fetchUserConversations(uid);
-      }
-    } catch (err) {
-      console.error('initUser error:', err);
+      // Staff's list is loaded by the effect further down.
+      if (!admin) await fetchUserConversations(uid);
+    } catch {
+      setStartFailed(true);
     } finally {
       setLoading(false);
     }
   };
-
-  
 
   const fetchUserConversations = async (uid: string) => {
     const { data, error } = await supabase
@@ -251,7 +287,7 @@ const Book = () => {
     if (sendingRef.current || !inputText.trim() || !userId || !activeConvId) return;
     sendingRef.current = true;
     const content = inputText.trim();
-    setInputText('');
+    setDraft(activeConvId, '');
     setSending(true);
     const { error } = await supabase.from('messages').insert({
       user_id: userId,
@@ -261,19 +297,21 @@ const Book = () => {
       is_read: false,
     });
     if (error) {
-      setInputText(content);
-      Alert.alert('Send failed', error.message);
+      restoreDraft(activeConvId, content);
+      Alert.alert('Send failed', getErrorText(error, 'Try again.'));
     }
     sendingRef.current = false;
     setSending(false);
   };
 
-  // Supabase returns at most 1,000 rows per request.
-  const PAGE_SIZE = 1000;
+  // Counts the list's loads, so a slow older answer can't replace a newer one.
+  const listLoadRef = useRef(0);
+  const shownListLoadRef = useRef(0);
 
-  // silent: refresh in the background without replacing the list with a spinner.
-  const fetchConversations = async ({ silent = false }: { silent?: boolean } = {}) => {
-    if (!silent) setLoadingConvs(true);
+  // Loads the list in the background, keeping the one on screen until it's
+  // here. Returns what went wrong, or null.
+  const fetchConversations = async (): Promise<unknown> => {
+    const load = ++listLoadRef.current;
     try {
       // Old conversations are purged server-side by the nightly
       // purge-old-conversations pg_cron job, not here.
@@ -292,16 +330,22 @@ const Book = () => {
       }
 
       const userIds = [...new Set((msgs ?? []).map((m) => m.user_id))];
-      const { data: profiles } = await supabase
-        .from('profiles').select('id, first_name, last_name, phone_number').in('id', userIds);
-
       const profileMap: Record<string, { first_name: string; last_name: string; phone_number: string | null }> = {};
-      for (const p of profiles ?? []) {
-        profileMap[p.id] = {
-          first_name: p.first_name ?? 'Customer',
-          last_name: p.last_name ?? '',
-          phone_number: p.phone_number?.trim() || null,
-        };
+      for (const ids of inGroups(userIds)) {
+        const { data: profiles, error } = await supabase
+          .from('profiles').select('id, first_name, last_name, phone_number').in('id', ids);
+        // Better the list from before than one where nobody has a name.
+        if (error) throw error;
+        for (const p of profiles ?? []) {
+          // Some people save spaces, or only one of the two names.
+          const first = p.first_name?.trim() ?? '';
+          const last = p.last_name?.trim() ?? '';
+          profileMap[p.id] = {
+            first_name: first || last || 'Customer',
+            last_name: first ? last : '',
+            phone_number: p.phone_number?.trim() || null,
+          };
+        }
       }
 
       const map: Record<string, Conversation> = {};
@@ -326,77 +370,151 @@ const Book = () => {
         }
         if (!m.sender_is_admin && !m.is_read) map[key].unread_count++;
       }
-      const { data: metadata } = await supabase
-        .from('conversation_metadata')
-        .select('conversation_id, closed_at');
-      const metaMap: Record<string, string | null> = {};
-      for (const m of metadata ?? []) metaMap[m.conversation_id] = m.closed_at ?? null;
-      for (const key of Object.keys(map)) {
-        map[key].closed_at = metaMap[key] ?? null;
+      for (const ids of inGroups(Object.keys(map))) {
+        const { data: metadata, error } = await supabase
+          .from('conversation_metadata')
+          .select('conversation_id, closed_at')
+          .in('conversation_id', ids);
+        if (error) throw error;
+        for (const m of metadata ?? []) map[m.conversation_id].closed_at = m.closed_at ?? null;
       }
 
+      if (load < shownListLoadRef.current) return null;
+      shownListLoadRef.current = load;
+      setListState('ready');
       setConversations(
         Object.values(map).sort(
           (a, b) => new Date(b.last_message_at).getTime() - new Date(a.last_message_at).getTime()
         )
       );
-    } catch (err: any) {
-      if (!silent) Alert.alert('Error', err?.message || 'Could not load conversations.');
-    } finally {
-      if (!silent) setLoadingConvs(false);
+      return null;
+    } catch (error) {
+      // A list that's already on screen stays there.
+      setListState((state) => (state === 'ready' ? state : 'failed'));
+      return error;
     }
   };
 
-  const openConversation = async (conv: Conversation) => {
-    setSelectedConv(conv);
+  const retryList = () => {
+    setListState('loading');
+    void fetchConversations();
+  };
+
+  const pullToRefresh = async () => {
+    setRefreshing(true);
+    const error = await fetchConversations();
+    setRefreshing(false);
+    if (error) Alert.alert("Couldn't refresh the messages", getErrorText(error, 'Try again.'));
+  };
+
+  // The effect further down loads its messages. The ref is set here too, not
+  // just after the next render, so a live message that arrives in between
+  // can't be added to the wrong conversation.
+  const openConversation = (conv: Conversation) => {
+    selectedConvRef.current = conv;
+    setThreadState('loading');
     setConvMessages([]);
+    setSelectedConv(conv);
+  };
+
+  const leaveConversation = () => {
+    selectedConvRef.current = null;
+    setSelectedConv(null);
+    setConvMessages([]);
+  };
+
+  // Shows everything in the open conversation, and only then marks it read.
+  const loadThread = async (conversationId: string) => {
     const { data, error } = await supabase
       .from('messages').select('*')
-      .eq('conversation_id', conv.conversation_id)
-      .order('created_at', { ascending: true });
-    if (!error) setConvMessages(data ?? []);
-    // Marked read by the effect below.
-  };
-
-  const markConversationRead = async (conversationId: string) => {
-    await supabase.from('messages').update({ is_read: true })
       .eq('conversation_id', conversationId)
-      .eq('sender_is_admin', false).eq('is_read', false);
+      // Newest first, so in a very long one it's the oldest that are left out.
+      .order('created_at', { ascending: false })
+      .limit(PAGE_SIZE);
 
-    await fetchConversations({ silent: true });
+    // On a slow connection staff may have opened another customer by now, and
+    // these messages mustn't show under that name.
+    if (selectedConvRef.current?.conversation_id !== conversationId) return;
+
+    if (error) {
+      setThreadState((state) => (state === 'ready' ? state : 'failed'));
+      return;
+    }
+
+    const loaded = ((data ?? []) as Message[]).reverse();
+    setThreadState('ready');
+    setConvMessages((prev) => addMessages(loaded, prev));
+
+    // Only the ones now on screen: marking the whole conversation read could
+    // include one that arrived a moment ago and hasn't been shown.
+    const unread = loaded.filter((m) => !m.sender_is_admin && !m.is_read).map((m) => m.id);
+    if (unread.length === 0 || !onScreenRef.current) return;
+    for (const ids of inGroups(unread)) {
+      await supabase.from('messages').update({ is_read: true }).in('id', ids);
+    }
+    void fetchConversations();
   };
 
-  // Customer messages that arrive while the app is in the background, or
-  // while another tab is showing, haven't been seen, so they stay unread and
-  // are emailed to the salon if nobody opens them
-  // (scripts/message_notifications.sql in the customer app's repo). Once the
-  // open conversation is back on screen, they have been seen.
+  // Everything is read afresh each time this page comes back on screen. The
+  // live link stops while the phone is locked, and what it missed isn't sent
+  // again: marking those messages read without showing them hid them from the
+  // staff and from the email that tells the salon about unread ones
+  // (scripts/message_notifications.sql in the customer app's repo).
+  const catchUp = () => {
+    const open = selectedConvRef.current;
+    if (open) void loadThread(open.conversation_id);
+    else void fetchConversations();
+  };
   const openConvId = selectedConv?.conversation_id ?? null;
   useEffect(() => {
-    if (isAdmin && onScreen && openConvId) void markConversationRead(openConvId);
+    if (isAdmin && onScreen) catchUp();
   }, [isAdmin, onScreen, openConvId]);
+
+  // Android's Back button leaves the open conversation, as the arrow does,
+  // rather than jumping to the Home tab.
+  useEffect(() => {
+    if (!isFocused || !openConvId) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      leaveConversation();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [isFocused, openConvId]);
 
   const sendAdminReply = async () => {
     if (sendingRef.current || !inputText.trim() || !selectedConv) return;
     sendingRef.current = true;
+    const conversationId = selectedConv.conversation_id;
     const content = inputText.trim();
-    setInputText('');
+    setDraft(conversationId, '');
     setSending(true);
-    const { error } = await supabase.from('messages').insert({
+    const { data: sent, error } = await supabase.from('messages').insert({
       user_id: selectedConv.user_id,
-      conversation_id: selectedConv.conversation_id,
+      conversation_id: conversationId,
       sender_is_admin: true,
       content,
       is_read: false,
       location_id: selectedConv.location_id ?? null,
-    });
+    }).select().single();
     if (error) {
-      setInputText(content);
-      Alert.alert('Send failed', error.message);
+      restoreDraft(conversationId, content);
+      Alert.alert('Send failed', getErrorText(error, 'Try again.'));
+    } else if (selectedConvRef.current?.conversation_id === conversationId) {
+      // Shown here rather than when the live link brings it back: with the
+      // link down a sent reply seemed to vanish, so it got sent twice.
+      setConvMessages((prev) => addMessages(prev, [sent as Message]));
+      setTimeout(() => adminListRef.current?.scrollToOffset({ offset: 0, animated: true }), 100);
     }
     sendingRef.current = false;
     setSending(false);
   };
+
+  // Leaves the screen alone if staff have opened another conversation since.
+  const setClosedAt = (conversationId: string, closedAt: string | null) => {
+    setSelectedConv((prev) => (prev?.conversation_id === conversationId ? { ...prev, closed_at: closedAt } : prev));
+    setConversations((prev) => prev.map((c) => (c.conversation_id === conversationId ? { ...c, closed_at: closedAt } : c)));
+  };
+
   const closeConversation = () => {
     if (!selectedConv) return;
     showConfirm(
@@ -409,14 +527,10 @@ const Book = () => {
           { onConflict: 'conversation_id' }
         );
         if (error) {
-          Alert.alert('Could not close conversation', error.message);
+          Alert.alert('Could not close conversation', getErrorText(error, 'Try again.'));
           return;
         }
-        const updated = { ...selectedConv, closed_at: now };
-        setSelectedConv(updated);
-        setConversations(prev => prev.map(c =>
-          c.conversation_id === selectedConv.conversation_id ? { ...c, closed_at: now } : c
-        ));
+        setClosedAt(selectedConv.conversation_id, now);
       }
     );
   };
@@ -428,14 +542,10 @@ const Book = () => {
       { onConflict: 'conversation_id' }
     );
     if (error) {
-      Alert.alert('Could not reopen conversation', error.message);
+      Alert.alert('Could not reopen conversation', getErrorText(error, 'Try again.'));
       return;
     }
-    const updated = { ...selectedConv, closed_at: null };
-    setSelectedConv(updated);
-    setConversations(prev => prev.map(c =>
-      c.conversation_id === selectedConv.conversation_id ? { ...c, closed_at: null } : c
-    ));
+    setClosedAt(selectedConv.conversation_id, null);
   };
 
   const getDeleteCountdown = (closedAt: string): string => {
@@ -461,8 +571,7 @@ const Book = () => {
         { event: 'INSERT', schema: 'public', table: 'messages' },
         (payload) => {
           const msg = payload.new as Message;
-          const addOnce = (prev: Message[]) =>
-            prev.some((m) => m.id === msg.id) ? prev : [...prev, msg];
+          const addOnce = (prev: Message[]) => addMessages(prev, [msg]);
           if (!isAdmin) {
             if (msg.user_id === userId && msg.conversation_id === activeConvIdRef.current) {
               setMessages(addOnce);
@@ -479,14 +588,17 @@ const Book = () => {
             if (isOpen && onScreenRef.current && !msg.sender_is_admin && !msg.is_read) {
               // Staff are looking at it, so it shouldn't count as unread.
               void supabase.from('messages').update({ is_read: true }).eq('id', msg.id)
-                .then(() => fetchConversations({ silent: true }));
+                .then(() => fetchConversations());
             } else {
-              fetchConversations({ silent: true });
+              fetchConversations();
             }
           }
         }
       )
-      .subscribe();
+      // Also called when the link is back after dropping out.
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED' && isAdmin && onScreenRef.current) catchUp();
+      });
     return () => { supabase.removeChannel(channel); };
   }, [userId, isAdmin]);
 
@@ -581,7 +693,7 @@ const Book = () => {
     >
       <TextInput
         value={inputText}
-        onChangeText={setInputText}
+        onChangeText={(text) => draftId && setDraft(draftId, text)}
         placeholder="Type a message..."
         placeholderTextColor="#8A8178"
         multiline
@@ -665,6 +777,14 @@ const Book = () => {
     );
   }
 
+  if (startFailed) {
+    return (
+      <SafeAreaView edges={PAGE_EDGES} style={{ flex: 1, backgroundColor: '#F4F1EC', justifyContent: 'center' }}>
+        <LoadProblem title="Your messages couldn't be loaded" onRetry={initUser} />
+      </SafeAreaView>
+    );
+  }
+
   if (!userId) {
     return (
       <SafeAreaView edges={PAGE_EDGES} style={{ flex: 1, backgroundColor: '#F4F1EC', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 }}>
@@ -680,7 +800,7 @@ const Book = () => {
     return (
       <SafeAreaView edges={PAGE_EDGES} style={{ flex: 1, backgroundColor: '#F4F1EC' }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#E4DDD3' }}>
-          <TouchableOpacity onPress={() => { setSelectedConv(null); setConvMessages([]); }} style={{ marginRight: 12 }}>
+          <TouchableOpacity onPress={leaveConversation} style={{ marginRight: 12 }}>
             <Image source={icons.leftArrow} style={{ width: 22, height: 22 }} tintColor="#1A1817" resizeMode="contain" />
           </TouchableOpacity>
           <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: '#E4DDD3', alignItems: 'center', justifyContent: 'center', marginRight: 10 }}>
@@ -739,9 +859,23 @@ const Book = () => {
             // flex-end is the top here: a short conversation starts at the top.
             contentContainerStyle={{ paddingVertical: 12, flexGrow: 1, justifyContent: 'flex-end' }}
             ListEmptyComponent={
-              <View style={{ alignItems: 'center', paddingTop: 40 }}>
-                <Text style={{ color: '#8A8178', fontSize: 14 }}>No messages yet.</Text>
-              </View>
+              threadState === 'loading' ? (
+                <ActivityIndicator size="large" color="#1A1817" style={{ paddingTop: 40 }} />
+              ) : threadState === 'ready' ? (
+                <View style={{ alignItems: 'center', paddingTop: 40 }}>
+                  <Text style={{ color: '#8A8178', fontSize: 14 }}>No messages yet.</Text>
+                </View>
+              ) : undefined
+            }
+            // The footer is at the top of an upside-down list, above any
+            // message that has arrived since.
+            ListFooterComponent={
+              threadState === 'failed' ? (
+                <LoadProblem
+                  title="This conversation couldn't be loaded"
+                  onRetry={() => { setThreadState('loading'); void loadThread(selectedConv.conversation_id); }}
+                />
+              ) : undefined
             }
           />
           {selectedConv.closed_at ? (
@@ -767,7 +901,7 @@ const Book = () => {
         <View style={{ paddingHorizontal: 20, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: '#E4DDD3' }}>
           <Text style={{ color: '#1A1817', fontSize: 28, fontFamily: 'PlayfairDisplay-SemiBold' }}>Messages</Text>
           <Text style={{ color: '#8A8178', fontSize: 13, marginTop: 2 }}>
-            {conversations.length} conversation{conversations.length !== 1 ? 's' : ''}
+            {listState === 'ready' ? `${conversations.length} conversation${conversations.length !== 1 ? 's' : ''}` : ' '}
           </Text>
           <Text style={{ color: '#8A8178', fontSize: 12, marginTop: 4 }}>
             Messages nobody opens within 5 minutes are emailed to the salon.
@@ -794,9 +928,13 @@ const Book = () => {
             </ScrollView>
           </View>
         )}
-        {loadingConvs && conversations.length === 0 ? (
+        {listState === 'loading' ? (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
             <ActivityIndicator size="large" color="#1A1817" />
+          </View>
+        ) : listState === 'failed' ? (
+          <View style={{ flex: 1, justifyContent: 'center' }}>
+            <LoadProblem title="Your messages couldn't be loaded" onRetry={retryList} />
           </View>
         ) : conversations.length === 0 ? (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 }}>
@@ -812,8 +950,8 @@ const Book = () => {
             contentContainerStyle={{ paddingTop: 8, paddingBottom: 24 }}
             refreshControl={
               <RefreshControl
-                refreshing={loadingConvs}
-                onRefresh={fetchConversations}
+                refreshing={refreshing}
+                onRefresh={pullToRefresh}
                 tintColor="#1A1817"
                 colors={['#1A1817']}
               />

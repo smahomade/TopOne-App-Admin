@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Modal, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '../lib/supabase';
+import { getErrorText } from '../lib/errors';
+import { readPhoto } from '../lib/photo';
 import { LOGO_SETTING_KEY, setSalonLogoUrl, useSalonLogo, useSalonLogoUrl } from '../lib/salonLogo';
 
 // The built-in logo is 1897 × 818, so a new one of about that shape fills the
@@ -91,10 +93,7 @@ const ChangeLogoModal = ({ visible, onClose }: { visible: boolean; onClose: () =
     try {
       const extension = chosen.mimeType === 'image/png' ? 'png' : chosen.mimeType === 'image/webp' ? 'webp' : 'jpg';
       const fileName = `logo/logo-${Date.now()}.${extension}`;
-      const response = await fetch(chosen.uri);
-      // The photo's bytes, as Supabase asks for on phones: a Blob upload can
-      // arrive empty or fail outright from an iPhone.
-      const fileData = await response.arrayBuffer();
+      const fileData = await readPhoto(chosen.uri);
 
       const { error: uploadError } = await supabase.storage
         .from('images')
@@ -110,8 +109,8 @@ const ChangeLogoModal = ({ visible, onClose }: { visible: boolean; onClose: () =
 
       setSalonLogoUrl(publicUrl);
       onClose();
-    } catch (saveError: any) {
-      setError(saveError?.message || 'Could not save the logo. Try again.');
+    } catch (saveError) {
+      setError(getErrorText(saveError, 'Could not save the logo. Try again.'));
     } finally {
       setSaving(false);
     }
@@ -127,8 +126,8 @@ const ChangeLogoModal = ({ visible, onClose }: { visible: boolean; onClose: () =
 
       setSalonLogoUrl(null);
       onClose();
-    } catch (deleteError: any) {
-      setError(deleteError?.message || 'Could not go back to the original logo. Try again.');
+    } catch (deleteError) {
+      setError(getErrorText(deleteError, 'Could not go back to the original logo. Try again.'));
     } finally {
       setSaving(false);
     }

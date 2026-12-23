@@ -1,14 +1,20 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
-import { View, Alert, ScrollView, SafeAreaView, Text, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, Alert, ScrollView, Text, TouchableOpacity, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native';
 import { Session } from '@supabase/supabase-js';
 import { router } from 'expo-router';
 import FormField from '../components/FormField';
+import LoadProblem from '../components/LoadProblem';
 import PhoneField, { isFullPhoneNumber } from '../components/PhoneField';
 import PrivacyLink from '../components/PrivacyLink';
+import { getErrorText } from '../lib/errors';
+import { useRetryOnReturn } from '../lib/useRetryOnReturn';
 
 export default function Account({ session }: { session: Session }) {
-  const [loading, setLoading] = useState(true);
+  // The boxes only show once the details are here: saving empty ones, after a
+  // profile couldn't be loaded, would wipe it.
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [saving, setSaving] = useState(false);
   const [adminCode, setAdminCode] = useState<number | null>(null); // Ensure adminCode is a number
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -18,40 +24,32 @@ export default function Account({ session }: { session: Session }) {
   const [savedPhoneNumber, setSavedPhoneNumber] = useState('');
   const [showPhoneError, setShowPhoneError] = useState(false);
 
+  // By the person, not the session: that's renewed every hour, and loading
+  // again would undo what's being typed.
   useEffect(() => {
-    if (session) {
-      getProfile();
-    }
-  }, [session]);
+    getProfile();
+  }, [session.user.id]);
+  useRetryOnReturn(loadState === 'failed', getProfile);
 
   async function getProfile() {
-    try {
-      setLoading(true);
-      if (!session?.user) throw new Error('No user on the session!');
+    setLoadState('loading');
+    const { data, error } = await supabase
+      .from('profiles')
+      .select(`admin_code, first_name, last_name, phone_number`)
+      .eq('id', session.user.id)
+      .single();
 
-      const { data, error, status } = await supabase
-        .from('profiles')
-        .select(`admin_code, first_name, last_name, phone_number`)
-        .eq('id', session?.user.id)
-        .single();
-      if (error && status !== 406) {
-        throw error;
-      }
-
-      if (data) {
-        setAdminCode(data.admin_code); // Treat as a number
-        setFirstName(data.first_name);
-        setLastName(data.last_name);
-        setPhoneNumber(data.phone_number ?? '');
-        setSavedPhoneNumber(data.phone_number ?? '');
-      }
-    } catch (error) {
-      if (error instanceof Error) {
-        Alert.alert(error.message);
-      }
-    } finally {
-      setLoading(false);
+    if (error) {
+      setLoadState('failed');
+      return;
     }
+
+    setAdminCode(data.admin_code); // Treat as a number
+    setFirstName(data.first_name ?? '');
+    setLastName(data.last_name ?? '');
+    setPhoneNumber(data.phone_number ?? '');
+    setSavedPhoneNumber(data.phone_number ?? '');
+    setLoadState('ready');
   }
 
   async function updateProfile({
@@ -63,43 +61,64 @@ export default function Account({ session }: { session: Session }) {
     last_name: string;
     phone_number: string;
   }) {
-    try {
-      setLoading(true);
-      if (!session?.user) throw new Error('No user on the session!');
+    setSaving(true);
 
-      // admin_code is deliberately left out: only the salon owner can set it,
-      // from the Supabase dashboard.
-      const updates = {
-        id: session?.user.id,
-        first_name,
-        last_name,
-        phone_number,
-        updated_at: new Date(),
-      };
+    // admin_code is deliberately left out: only the salon owner can set it,
+    // from the Supabase dashboard.
+    const { error } = await supabase.from('profiles').upsert({
+      id: session.user.id,
+      first_name,
+      last_name,
+      phone_number,
+      updated_at: new Date(),
+    });
+    setSaving(false);
 
-      const { error } = await supabase.from('profiles').upsert(updates);
-
-      if (error) {
-        throw error;
-      }
-
-      setSavedPhoneNumber(phone_number);
-    } catch (error) {
-      if (error instanceof Error) {
-        Alert.alert(error.message);
-      }
-    } finally {
-      setLoading(false);
+    if (error) {
+      Alert.alert('Profile not saved', getErrorText(error, 'Try again.'));
+      return;
     }
+
+    setFirstName(first_name);
+    setLastName(last_name);
+    setSavedPhoneNumber(phone_number);
+    Alert.alert('Profile saved', 'Your details have been updated.');
+  }
+
+  async function signOut() {
+    const { error } = await supabase.auth.signOut();
+
+    // With no internet the phone stays signed in, so don't look signed out.
+    if (error) {
+      Alert.alert("You're not signed out yet", getErrorText(error, 'Try again.'));
+      return;
+    }
+
+    router.replace('/');
   }
 
   return (
-  <SafeAreaView style={{ flex: 1, backgroundColor: '#F4F1EC' }}>
-    <ScrollView contentContainerStyle={{ flexGrow: 1 }}>
+  // Keeps the boxes above the keyboard: Android shrinks the page, and an iPhone
+  // scrolls it to the box being typed in.
+  <KeyboardAvoidingView
+    style={{ flex: 1, backgroundColor: '#F4F1EC' }}
+    behavior={Platform.OS === 'ios' ? undefined : 'height'}
+  >
+    <ScrollView
+      contentContainerStyle={{ flexGrow: 1 }}
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
+    >
       <View className="px-4 pt-6 pb-10">
 
         <Text className="text-ink font-display text-[28px] mb-6">Profile</Text>
 
+        {loadState === 'failed' ? (
+          <LoadProblem title="Your profile couldn't be loaded" onRetry={getProfile} />
+        ) : loadState === 'loading' ? (
+          <ActivityIndicator size="large" color="#1A1817" style={{ paddingVertical: 80 }} />
+        ) : (
+        <>
         <FormField
           title="Admin Code"
           value={adminCode?.toString() || ''}
@@ -152,6 +171,12 @@ export default function Account({ session }: { session: Session }) {
 
         <TouchableOpacity
           onPress={() => {
+            // Home greets staff by their first name.
+            if (!firstName.trim()) {
+              Alert.alert('First name needed', 'Type your first name.');
+              return;
+            }
+
             // A cleared field still reports its country code ("+44"), so a
             // changed number must be a whole one before it's saved
             if (phoneNumber !== savedPhoneNumber && !isFullPhoneNumber(phoneNumber)) {
@@ -161,27 +186,26 @@ export default function Account({ session }: { session: Session }) {
 
             setShowPhoneError(false);
             updateProfile({
-              first_name: firstName,
-              last_name: lastName,
+              first_name: firstName.trim(),
+              last_name: lastName.trim(),
               phone_number: phoneNumber,
             });
           }}
-          disabled={loading}
+          disabled={saving}
           activeOpacity={0.8}
           className="bg-ink rounded-2xl h-16 items-center justify-center mt-8 mb-3"
         >
-          {loading ? (
+          {saving ? (
             <ActivityIndicator color="#F4F1EC" />
           ) : (
             <Text className="text-cream font-psemibold text-base">Update Profile</Text>
           )}
         </TouchableOpacity>
+        </>
+        )}
 
         <TouchableOpacity
-          onPress={async () => {
-            await supabase.auth.signOut();
-            router.replace('/');
-          }}
+          onPress={signOut}
           activeOpacity={0.8}
           className="rounded-2xl h-16 items-center justify-center border border-danger"
         >
@@ -192,6 +216,6 @@ export default function Account({ session }: { session: Session }) {
 
       </View>
     </ScrollView>
-  </SafeAreaView>
+  </KeyboardAvoidingView>
   );
 }
