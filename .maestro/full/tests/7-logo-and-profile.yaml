@@ -10,11 +10,8 @@ name: The logo, Profile and signing out
 - takeScreenshot: 7-01-logo
 - tapOn: "Choose image"
 - extendedWaitUntil:
-    visible: "Allow Full Access|Photo, .*|.*, Photo, .*"
+    visible: "Photo, .*|.*, Photo, .*"
     timeout: 90000
-    optional: true
-- tapOn:
-    text: "Allow Full Access"
     optional: true
 - takeScreenshot: 7-02-photos
 - tapOn:

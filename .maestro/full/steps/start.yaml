@@ -1,5 +1,6 @@
 # A newly installed app on its start screen, and the pretend salon put back to
-# how it began.
+# how it began. The app isn't allowed to see the phone's photos: choosing one has
+# to work without that.
 appId: com.topone.admin
 ---
 - runScript:
@@ -10,7 +11,7 @@ appId: com.topone.admin
 - launchApp:
     clearState: true
     permissions:
-      photos: allow
+      photos: deny
 - extendedWaitUntil:
     visible: "LOG IN HERE"
     timeout: 120000

@@ -6,15 +6,8 @@ appId: com.topone.admin
 # On a new simulated iPhone the picker can stay empty for more than half a
 # minute the first time it opens
 - extendedWaitUntil:
-    visible: "Allow Full Access|Photo, .*|.*, Photo, .*"
-    timeout: 90000
-    optional: true
-- tapOn:
-    text: "Allow Full Access"
-    optional: true
-- extendedWaitUntil:
     visible: "Photo, .*|.*, Photo, .*"
-    timeout: 10000
+    timeout: 90000
     optional: true
 - takeScreenshot: ${PICTURE}
 - tapOn:
