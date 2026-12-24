@@ -1,5 +1,5 @@
 import { Link, router, useFocusEffect } from "expo-router";
-import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { images } from "../constants"; 
@@ -16,6 +16,7 @@ export default function Index() {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
 
   
 
@@ -79,7 +80,14 @@ export default function Index() {
       />
       {/* Overlay or fade effect */}
       <View style={{ backgroundColor: 'rgba(26, 24, 23, 0.4)', flex: 1 }}>
-      <ScrollView contentContainerStyle ={{ height: '100%', paddingTop: insets.top }}>
+      <ScrollView
+        contentContainerStyle={{
+          flexGrow: 1,
+          paddingTop: insets.top,
+          // Keeps the button above the phone's bottom bar
+          paddingBottom: insets.bottom + 16,
+        }}
+      >
 
         {/* Top Logo Image - Positioned at the top */}
         <View className="w-full items-center justify-start pt-10">
@@ -90,11 +98,14 @@ export default function Index() {
           />
         </View>
 
-        {/* Adjusting items inside, e.g. centering the images */}
-        <View className="w-full items-center justify-center min-h-[85vh] px-4 mt-14">
+        {/* Keeps the words and the button low on the photo, clear of the face.
+            On a short phone this space shrinks, so the button moves up instead
+            of ending up behind the phone's bottom bar. What's left goes below. */}
+        <View style={{ flexGrow: 100, minHeight: 24, maxHeight: height * 0.425 - 39 }} />
 
-          
-          <View className="relative mt-5">
+        <View className="w-full items-center px-4">
+
+          <View>
             <Text className="text-7xl text-white font-display text-center">
               ADMIN 
             </Text>
@@ -116,6 +127,8 @@ export default function Index() {
             textColor="#1A1817"
           />
       </View>
+
+        <View style={{ flexGrow: 1 }} />
       </ScrollView>
       
       </View>
