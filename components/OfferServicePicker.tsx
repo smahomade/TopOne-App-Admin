@@ -210,7 +210,7 @@ const PickerSheet = ({ rows, chosen, onAdd, onClose }: PickerProps) => {
           className="items-center justify-center mt-1"
           style={{ minHeight: 44 }}
         >
-          <Text className="text-muted font-pregular">Cancel</Text>
+          <Text className="text-danger font-pregular">Cancel</Text>
         </TouchableOpacity>
       </View>
     </View>

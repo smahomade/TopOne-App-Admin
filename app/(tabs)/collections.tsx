@@ -17,6 +17,7 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
+import { CENTRED, type Cover } from '../../lib/cover';
 import { supabase } from '../../lib/supabase';
 import { getErrorText } from '../../lib/errors';
 import { readPhoto } from '../../lib/photo';
@@ -25,6 +26,8 @@ import { useSheetBottom } from '../../lib/useSheetBottom';
 import { useStillShowing } from '../../lib/useStillShowing';
 import { icons, images } from '../../constants';
 import ConfirmModal from '../../components/ConfirmModal';
+import CoverEditor from '../../components/CoverEditor';
+import CoverPhoto from '../../components/CoverPhoto';
 import LoadProblem from '../../components/LoadProblem';
 import SalonLogo from '../../components/SalonLogo';
 
@@ -43,6 +46,10 @@ type CollectionEntry = {
   show_captions: boolean;
   // This image's own line of text. Empty means the customer app shows "year · subtitle".
   caption: string | null;
+  // Only set on the image staff chose as its bundle's cover (see lib/cover.ts).
+  cover_zoom: number | null;
+  cover_x: number | null;
+  cover_y: number | null;
 };
 
 type YearGroup = {
@@ -58,6 +65,15 @@ type YearGroup = {
 // A bundle is every image with the same title (or year when there's no title).
 const getGroupKey = (group: { title?: string | null; year?: string | number | null }) =>
   group.title?.trim() || String(group.year ?? '');
+
+// A bundle's cover is the image staff chose for it, or else its first one.
+const getCover = (entries: CollectionEntry[]) => {
+  const chosen = entries.find((entry) => entry.cover_zoom != null);
+  const cover: Cover | null = chosen
+    ? { zoom: chosen.cover_zoom ?? CENTRED.zoom, x: chosen.cover_x ?? CENTRED.x, y: chosen.cover_y ?? CENTRED.y }
+    : null;
+  return { photo: chosen ?? entries[0], cover };
+};
 
 const CATEGORIES = ['mens', 'ladies'];
 
@@ -124,6 +140,10 @@ const Collections = () => {
   const removeImagePopUp = useStillShowing(!!pendingRemoval);
   const deleteBundlePopUp = useStillShowing(confirmDeleteBundle);
 
+  // Cover photo
+  const [coverKey, setCoverKey] = useState<string | null>(null);
+  const [coverSaving, setCoverSaving] = useState(false);
+
   // Edit individual image
   const [editImageId, setEditImageId] = useState<string | null>(null);
   const [editImageUri, setEditImageUri] = useState<string | null>(null);
@@ -138,7 +158,7 @@ const Collections = () => {
     setLoading(true);
     const { data, error } = await supabase
       .from('collections')
-      .select('id, year, title, subtitle, category, image_url, sort_order, show_year, show_captions, caption')
+      .select('id, year, title, subtitle, category, image_url, sort_order, show_year, show_captions, caption, cover_zoom, cover_x, cover_y')
       .order('year', { ascending: false })
       // Same order inside a bundle as the customer app, so the cover matches.
       .order('created_at', { ascending: true });
@@ -270,6 +290,9 @@ const Collections = () => {
         show_year: true,
         show_captions,
         caption: null,
+        cover_zoom: null,
+        cover_x: null,
+        cover_y: null,
       };
       setEntries(prev => [...prev, newEntry]);
       if (detailGroup) {
@@ -405,6 +428,38 @@ const Collections = () => {
     }
   };
 
+  const coverGroup = yearGroups.find(g => getGroupKey(g) === coverKey);
+  const currentCover = coverGroup && getCover(coverGroup.entries);
+
+  const handleSaveCover = async (photoId: string, { zoom, x, y }: Cover) => {
+    if (!coverGroup) return;
+    setCoverSaving(true);
+    try {
+      const { error } = await supabase
+        .from('collections')
+        .update({ cover_zoom: zoom, cover_x: x, cover_y: y })
+        .eq('id', photoId);
+      if (error) throw error;
+      // Then the old cover stops being one. Asked of all the others, in case
+      // someone else has changed the cover since this page loaded.
+      const others = coverGroup.entries.filter(e => e.id !== photoId).map(e => e.id);
+      if (others.length > 0) {
+        const { error: othersError } = await supabase
+          .from('collections')
+          .update({ cover_zoom: null, cover_x: null, cover_y: null })
+          .in('id', others)
+          .not('cover_zoom', 'is', null);
+        if (othersError) throw othersError;
+      }
+      await fetchEntries();
+      setCoverKey(null);
+    } catch (err: any) {
+      Alert.alert('Save failed', getErrorText(err, 'Could not update the cover.'));
+    } finally {
+      setCoverSaving(false);
+    }
+  };
+
   // Opens the Edit Image sheet for one image of the open bundle.
   const openEditImage = (entry: CollectionEntry) => {
     setEditImageId(entry.id);
@@ -436,6 +491,10 @@ const Collections = () => {
         updates.image_url = editImageUri.startsWith('http')
           ? editImageUri
           : await uploadImage(editImageUri, editingImageEntry?.year ?? 'misc');
+        // The zoom and position were for the picture that was here before.
+        if (editingImageEntry?.cover_zoom != null) {
+          Object.assign(updates, { cover_zoom: CENTRED.zoom, cover_x: CENTRED.x, cover_y: CENTRED.y });
+        }
       }
       if (editImageCaptionChanged) {
         updates.caption = editImageCaption.trim() || null;
@@ -456,46 +515,67 @@ const Collections = () => {
   };
 
   // ─── Year Card ───────────────────────────────────────────────
-  const renderYearCard = ({ item }: { item: YearGroup }) => (
-    <View style={styles.yearBundleCard}>
-      <TouchableOpacity
-        onPress={() => setDetailGroup(item)}
-        activeOpacity={0.85}
-        style={StyleSheet.absoluteFill}
-      >
-        <Image
-          source={{ uri: item.entries[0]?.image_url }}
-          style={styles.yearBundleImage}
-          resizeMode="cover"
-        />
-        <View style={styles.yearBundleOverlay} />
-        <View style={styles.yearBundleContent}>
-          <Text style={styles.yearBundleTitle}>{item.title || item.year}</Text>
-          {/* Not repeated when the bundle is named after its year ("2021"). */}
-          {item.show_year !== false && !!item.year && String(item.year) !== (item.title || '').trim() && (
-            <Text style={styles.yearBundleSubtitle}>{item.year}</Text>
-          )}
-          {!!item.subtitle && (
-            <Text style={styles.yearBundleSubtitle}>{item.subtitle}</Text>
-          )}
-          <Text style={styles.yearBundleMeta}>
-            {item.entries.length} {item.entries.length === 1 ? 'image' : 'images'}
-            <Text style={styles.yearBundleHint}>  ·  Tap to open</Text>
-          </Text>
-        </View>
-      </TouchableOpacity>
-      {/* Next to the card's button, not in it, or a screen reader can't reach it. */}
-      <TouchableOpacity
-        accessibilityRole="button"
-        accessibilityLabel={`Edit ${item.title || item.year}`}
-        onPress={() => openEditBundle(item)}
-        style={{ position: 'absolute', top: 12, right: 12, backgroundColor: 'rgba(244, 241, 236, 0.92)', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5, flexDirection: 'row', alignItems: 'center', gap: 4 }}
-      >
-        <Image source={icons.upload} style={{ width: 12, height: 12 }} tintColor="#1A1817" resizeMode="contain" />
-        <Text style={{ color: '#1A1817', fontSize: 12, fontFamily: 'DMSans-Regular' }}>Edit</Text>
-      </TouchableOpacity>
-    </View>
+  // What's on top of the photo, here and in the Cover Photo sheet.
+  const renderCardText = (item: YearGroup) => (
+    <>
+      <View style={styles.yearBundleOverlay} />
+      <View style={styles.yearBundleContent}>
+        <Text style={styles.yearBundleTitle}>{item.title || item.year}</Text>
+        {/* Not repeated when the bundle is named after its year ("2021"). */}
+        {item.show_year !== false && !!item.year && String(item.year) !== (item.title || '').trim() && (
+          <Text style={styles.yearBundleSubtitle}>{item.year}</Text>
+        )}
+        {!!item.subtitle && (
+          <Text style={styles.yearBundleSubtitle}>{item.subtitle}</Text>
+        )}
+        <Text style={styles.yearBundleMeta}>
+          {item.entries.length} {item.entries.length === 1 ? 'image' : 'images'}
+          <Text style={styles.yearBundleHint}>  ·  Tap to open</Text>
+        </Text>
+      </View>
+    </>
   );
+
+  const renderYearCard = ({ item }: { item: YearGroup }) => {
+    const { photo, cover } = getCover(item.entries);
+
+    return (
+      <View style={styles.yearBundleCard}>
+        <TouchableOpacity
+          onPress={() => setDetailGroup(item)}
+          activeOpacity={0.85}
+          style={StyleSheet.absoluteFill}
+        >
+          <CoverPhoto key={photo.image_url} uri={photo.image_url} cover={cover} />
+          {renderCardText(item)}
+        </TouchableOpacity>
+        {/* Next to the card's button, not in it, or a screen reader can't reach them. */}
+        <View style={styles.yearBundleButtons}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={`Change the cover of ${item.title || item.year}`}
+            onPress={() => setCoverKey(getGroupKey(item))}
+            style={styles.yearBundleButton}
+          >
+            {/* A little picture: there's no icon for one. */}
+            <View style={styles.coverIcon}>
+              <View style={styles.coverIconSun} />
+            </View>
+            <Text style={styles.yearBundleButtonText}>Cover</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={`Edit ${item.title || item.year}`}
+            onPress={() => openEditBundle(item)}
+            style={styles.yearBundleButton}
+          >
+            <Image source={icons.upload} style={{ width: 12, height: 12 }} tintColor="#1A1817" resizeMode="contain" />
+            <Text style={styles.yearBundleButtonText}>Edit</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  };
 
   // An iPhone only shows a pop-up on top of another one when it is rendered
   // inside it; as a sibling it silently never appears and the screen seems
@@ -547,7 +627,7 @@ const Collections = () => {
             onPress={() => setBucketModal(false)}
             className="items-center py-3 mt-3"
           >
-            <Text className="text-muted font-pregular">Cancel</Text>
+            <Text className="text-danger font-pregular">Cancel</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -711,7 +791,7 @@ const Collections = () => {
             </TouchableOpacity>
 
             <TouchableOpacity onPress={closeAdd} className="items-center py-2">
-              <Text className="text-muted font-pregular">Cancel</Text>
+              <Text className="text-danger font-pregular">Cancel</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>
@@ -796,7 +876,7 @@ const Collections = () => {
             onPress={closeEditImage}
             className="items-center py-2"
           >
-            <Text className="text-muted font-pregular">Cancel</Text>
+            <Text className="text-danger font-pregular">Cancel</Text>
           </TouchableOpacity>
         </ScrollView>
         </View>
@@ -992,6 +1072,19 @@ const Collections = () => {
       {/* Opened from the + at the top. With a bundle open, it's inside that bundle's Modal. */}
       {detailGroup ? null : addImageModal}
 
+      {coverGroup && currentCover ? (
+        <CoverEditor
+          photos={coverGroup.entries}
+          coverId={currentCover.photo.id}
+          cover={currentCover.cover ?? CENTRED}
+          saving={coverSaving}
+          onSave={(photoId, cover) => void handleSaveCover(photoId, cover)}
+          onClose={() => setCoverKey(null)}
+        >
+          {renderCardText(coverGroup)}
+        </CoverEditor>
+      ) : null}
+
       {/* ─── Edit Bundle Modal ─────────────────────────────── */}
       <Modal
         visible={editBundleModal || deleteBundlePopUp.isShowing}
@@ -1120,7 +1213,7 @@ const Collections = () => {
             </TouchableOpacity>
 
             <TouchableOpacity onPress={() => setEditBundleModal(false)} className="items-center py-2">
-              <Text className="text-muted font-pregular">Cancel</Text>
+              <Text className="text-ink font-pregular">Cancel</Text>
             </TouchableOpacity>
           </ScrollView>
           </View>
@@ -1136,7 +1229,7 @@ const Collections = () => {
               ? `"${editingBundle.title || editingBundle.year}" and all ${editingBundle.entries.length} ${editingBundle.entries.length === 1 ? 'image' : 'images'} in it will be taken out of the app. The pictures stay in your uploads.`
               : ''
           }
-          imageUrl={editingBundle?.entries[0]?.image_url}
+          imageUrl={editingBundle ? getCover(editingBundle.entries).photo.image_url : null}
           confirmText="Delete bundle"
           cancelText="Keep it"
           loadingText="Deleting ..."
@@ -1163,9 +1256,42 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     position: 'relative',
   },
-  yearBundleImage: {
-    height: '100%',
-    width: '100%',
+  yearBundleButtons: {
+    flexDirection: 'row',
+    gap: 8,
+    position: 'absolute',
+    right: 12,
+    top: 12,
+  },
+  yearBundleButton: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(244, 241, 236, 0.92)',
+    borderRadius: 8,
+    flexDirection: 'row',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  coverIcon: {
+    borderColor: '#1A1817',
+    borderRadius: 2.5,
+    borderWidth: 1.25,
+    height: 10,
+    width: 13,
+  },
+  coverIconSun: {
+    backgroundColor: '#1A1817',
+    borderRadius: 1.5,
+    height: 3,
+    left: 1.75,
+    position: 'absolute',
+    top: 1.5,
+    width: 3,
+  },
+  yearBundleButtonText: {
+    color: '#1A1817',
+    fontFamily: 'DMSans-Regular',
+    fontSize: 12,
   },
   yearBundleOverlay: {
     backgroundColor: 'rgba(26, 24, 23, 0.55)',

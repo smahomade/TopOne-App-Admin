@@ -214,7 +214,7 @@ const ChangeLogoModal = ({ visible, onClose }: { visible: boolean; onClose: () =
           ) : null}
 
           <TouchableOpacity onPress={onClose} disabled={saving} className="mt-1 items-center py-2">
-            <Text className="text-muted font-pregular">Cancel</Text>
+            <Text className="text-danger font-pregular">Cancel</Text>
           </TouchableOpacity>
         </ScrollView>
         </View>

@@ -1,7 +1,6 @@
-﻿import React, { useMemo, useState, useEffect, useRef } from 'react';
-import { useIsFocused } from 'expo-router';
+﻿import React, { useMemo, useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { useIsFocused, useLocalSearchParams } from 'expo-router';
 import {
-  AppState,
   BackHandler,
   View,
   Text,
@@ -19,11 +18,21 @@ import {
   Linking,
 } from 'react-native';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
+import {
+  inGroups,
+  isBookingRequestText,
+  loadConversations,
+  PAGE_SIZE,
+  previewText,
+  stripBookingPrefix,
+  type Conversation,
+} from '../../lib/conversations';
 import { supabase } from '../../lib/supabase';
 import { images, icons } from '../../constants';
 import { useLocation } from '../../context/LocationContext';
 import { getErrorText } from '../../lib/errors';
 import { getStaffCode } from '../../lib/staff';
+import { useOnScreen } from '../../lib/useOnScreen';
 import LoadProblem from '../../components/LoadProblem';
 import SalonLogo from '../../components/SalonLogo';
 
@@ -50,20 +59,6 @@ type Message = {
   is_read: boolean;
 };
 
-type Conversation = {
-  conversation_id: string;
-  user_id: string;
-  first_name: string;
-  last_name: string;
-  phone_number: string | null;
-  last_message: string;
-  last_message_at: string;
-  started_at: string;
-  unread_count: number;
-  closed_at: string | null;
-  location_id: string | null;
-};
-
 type UserConversation = {
   conversation_id: string;
   last_message: string;
@@ -71,17 +66,6 @@ type UserConversation = {
   started_at: string;
   closed_at: string | null;
 };
-
-// The customer app starts booking requests with "[BOOKING_REQUEST]".
-// Older ones may have no brackets.
-const BOOKING_PREFIX_PATTERN = /^\[?BOOKING_REQUEST\]?\s*/;
-
-const isBookingRequestText = (content: string) => BOOKING_PREFIX_PATTERN.test(content);
-const stripBookingPrefix = (content: string) => content.replace(BOOKING_PREFIX_PATTERN, '');
-
-// Inbox preview: a readable label instead of the raw tag.
-const previewText = (content: string) =>
-  isBookingRequestText(content) ? `Booking request: ${stripBookingPrefix(content)}` : content;
 
 // The number to dial for a customer, or null when it doesn't look like a whole
 // phone number. Some old accounts hold short test values such as "999", and
@@ -99,17 +83,6 @@ const addMessages = (current: Message[], extra: Message[]) => {
   return [...current, ...added].sort(
     (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
   );
-};
-
-// Supabase returns at most 1,000 rows per request.
-const PAGE_SIZE = 1000;
-// Ids go in the web address of a request, which can only be so long.
-const IDS_PER_REQUEST = 100;
-
-const inGroups = (ids: string[]) => {
-  const groups: string[][] = [];
-  for (let i = 0; i < ids.length; i += IDS_PER_REQUEST) groups.push(ids.slice(i, i + IDS_PER_REQUEST));
-  return groups;
 };
 
 const callCustomer = (phone: string) => {
@@ -174,17 +147,11 @@ const Book = () => {
   const restoreDraft = (conversationId: string, text: string) =>
     setDrafts((prev) => ({ ...prev, [conversationId]: [text, prev[conversationId]].filter(Boolean).join('\n') }));
 
-  // Whether staff can actually see this screen: it's the open tab and the app
-  // is in the foreground. Read by the realtime handler too.
   const isFocused = useIsFocused();
-  const [appActive, setAppActive] = useState(AppState.currentState === 'active');
-  const onScreen = isFocused && appActive;
+  const onScreen = useOnScreen();
+  // Read by the realtime handler too.
   const onScreenRef = useRef(onScreen);
   useEffect(() => { onScreenRef.current = onScreen; }, [onScreen]);
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', (state) => setAppActive(state === 'active'));
-    return () => subscription.remove();
-  }, []);
 
   // State updates are async, so a quick double tap could send twice.
   const sendingRef = useRef(false);
@@ -313,80 +280,11 @@ const Book = () => {
   const fetchConversations = async (): Promise<unknown> => {
     const load = ++listLoadRef.current;
     try {
-      // Old conversations are purged server-side by the nightly
-      // purge-old-conversations pg_cron job, not here.
-      const msgs: any[] = [];
-      for (let from = 0; ; from += PAGE_SIZE) {
-        const { data: page, error } = await supabase
-          .from('messages')
-          .select('user_id, conversation_id, content, created_at, is_read, sender_is_admin, location_id')
-          .not('conversation_id', 'is', null)
-          .order('created_at', { ascending: false })
-          .order('id', { ascending: true })
-          .range(from, from + PAGE_SIZE - 1);
-        if (error) throw error;
-        msgs.push(...(page ?? []));
-        if (!page || page.length < PAGE_SIZE) break;
-      }
-
-      const userIds = [...new Set((msgs ?? []).map((m) => m.user_id))];
-      const profileMap: Record<string, { first_name: string; last_name: string; phone_number: string | null }> = {};
-      for (const ids of inGroups(userIds)) {
-        const { data: profiles, error } = await supabase
-          .from('profiles').select('id, first_name, last_name, phone_number').in('id', ids);
-        // Better the list from before than one where nobody has a name.
-        if (error) throw error;
-        for (const p of profiles ?? []) {
-          // Some people save spaces, or only one of the two names.
-          const first = p.first_name?.trim() ?? '';
-          const last = p.last_name?.trim() ?? '';
-          profileMap[p.id] = {
-            first_name: first || last || 'Customer',
-            last_name: first ? last : '',
-            phone_number: p.phone_number?.trim() || null,
-          };
-        }
-      }
-
-      const map: Record<string, Conversation> = {};
-      for (const m of msgs ?? []) {
-        const key = m.conversation_id;
-        if (!map[key]) {
-          map[key] = {
-            conversation_id: key,
-            user_id: m.user_id,
-            first_name: profileMap[m.user_id]?.first_name ?? 'Customer',
-            last_name: profileMap[m.user_id]?.last_name ?? '',
-            phone_number: profileMap[m.user_id]?.phone_number ?? null,
-            last_message: m.content,
-            last_message_at: m.created_at,
-            started_at: m.created_at,
-            unread_count: 0,
-            closed_at: null,
-            location_id: m.location_id ?? null,
-          };
-        } else {
-          map[key].started_at = m.created_at;
-        }
-        if (!m.sender_is_admin && !m.is_read) map[key].unread_count++;
-      }
-      for (const ids of inGroups(Object.keys(map))) {
-        const { data: metadata, error } = await supabase
-          .from('conversation_metadata')
-          .select('conversation_id, closed_at')
-          .in('conversation_id', ids);
-        if (error) throw error;
-        for (const m of metadata ?? []) map[m.conversation_id].closed_at = m.closed_at ?? null;
-      }
-
+      const loaded = await loadConversations();
       if (load < shownListLoadRef.current) return null;
       shownListLoadRef.current = load;
       setListState('ready');
-      setConversations(
-        Object.values(map).sort(
-          (a, b) => new Date(b.last_message_at).getTime() - new Date(a.last_message_at).getTime()
-        )
-      );
+      setConversations(loaded);
       return null;
     } catch (error) {
       // A list that's already on screen stays there.
@@ -411,6 +309,7 @@ const Book = () => {
   // just after the next render, so a live message that arrives in between
   // can't be added to the wrong conversation.
   const openConversation = (conv: Conversation) => {
+    wantedIdRef.current = null;
     selectedConvRef.current = conv;
     setThreadState('loading');
     setConvMessages([]);
@@ -422,6 +321,24 @@ const Book = () => {
     setSelectedConv(null);
     setConvMessages([]);
   };
+
+  // Home's "Waiting for your reply" card opens one conversation here, or just
+  // the list. Whatever was open is left straight away, so nobody starts typing
+  // in it while the right one is still loading.
+  const { conversationId: askedId, tap } = useLocalSearchParams<{ conversationId?: string; tap?: string }>();
+  const handledTapRef = useRef<string | undefined>(undefined);
+  const wantedIdRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (tap && tap !== handledTapRef.current) {
+      handledTapRef.current = tap;
+      wantedIdRef.current = askedId || null;
+      leaveConversation();
+    }
+    const wanted = conversations.find((c) => c.conversation_id === wantedIdRef.current);
+    if (wanted) openConversation(wanted);
+  }, [tap, conversations]);
+  // Not any more once staff have gone to another page.
+  useEffect(() => { if (!isFocused) wantedIdRef.current = null; }, [isFocused]);
 
   // Shows everything in the open conversation, and only then marks it read.
   const loadThread = async (conversationId: string) => {
@@ -911,7 +828,7 @@ const Book = () => {
             {listState === 'ready' ? `${conversations.length} conversation${conversations.length !== 1 ? 's' : ''}` : ' '}
           </Text>
           <Text style={{ color: '#8A8178', fontSize: 12, marginTop: 4 }}>
-            Messages nobody opens within 5 minutes are emailed to the salon.
+            New booking requests nobody opens within 5 minutes are emailed to the salon.
           </Text>
         </View>
         {locations.length > 1 && (
