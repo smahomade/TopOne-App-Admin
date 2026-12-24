@@ -464,9 +464,11 @@ const Home = () => {
           ) : (
             <ScrollView showsVerticalScrollIndicator={false}>
               <View className="flex-row flex-wrap">
-                {bucketImages.map((img) => (
+                {bucketImages.map((img, index) => (
                   <TouchableOpacity
                     key={img.name}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Picture ${index + 1}`}
                     onPress={() => {
                       bucketOnPick?.(img.url);
                       setBucketModal(false);

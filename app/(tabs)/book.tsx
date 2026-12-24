@@ -706,6 +706,8 @@ const Book = () => {
         blurOnSubmit={false}
       />
       <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel="Send message"
         onPress={onSend}
         disabled={sending || !inputText.trim()}
         style={{
@@ -800,7 +802,12 @@ const Book = () => {
     return (
       <SafeAreaView edges={PAGE_EDGES} style={{ flex: 1, backgroundColor: '#F4F1EC' }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#E4DDD3' }}>
-          <TouchableOpacity onPress={leaveConversation} style={{ marginRight: 12 }}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            onPress={leaveConversation}
+            style={{ marginRight: 12 }}
+          >
             <Image source={icons.leftArrow} style={{ width: 22, height: 22 }} tintColor="#1A1817" resizeMode="contain" />
           </TouchableOpacity>
           <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: '#E4DDD3', alignItems: 'center', justifyContent: 'center', marginRight: 10 }}>
@@ -1005,6 +1012,8 @@ const Book = () => {
       <SafeAreaView edges={PAGE_EDGES} style={{ flex: 1, backgroundColor: '#F4F1EC' }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#E4DDD3' }}>
           <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Back"
             onPress={() =>
               showConfirm(
                 'Leave Conversation',

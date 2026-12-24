@@ -21,6 +21,7 @@ import { supabase } from '../../lib/supabase';
 import { getErrorText } from '../../lib/errors';
 import { readPhoto } from '../../lib/photo';
 import { useRetryOnReturn } from '../../lib/useRetryOnReturn';
+import { useStillShowing } from '../../lib/useStillShowing';
 import { icons, images } from '../../constants';
 import ConfirmModal from '../../components/ConfirmModal';
 import LoadProblem from '../../components/LoadProblem';
@@ -114,6 +115,11 @@ const Collections = () => {
   const [pendingRemoval, setPendingRemoval] = useState<CollectionEntry | null>(null);
   const [removingImage, setRemovingImage] = useState(false);
   const [removeImageError, setRemoveImageError] = useState<string | null>(null);
+
+  // What's underneath has to close after these: the open bundle once its last
+  // image is removed, and the Edit Bundle sheet once the bundle is deleted.
+  const removeImagePopUp = useStillShowing(!!pendingRemoval);
+  const deleteBundlePopUp = useStillShowing(confirmDeleteBundle);
 
   // Edit individual image
   const [editImageId, setEditImageId] = useState<string | null>(null);
@@ -451,39 +457,44 @@ const Collections = () => {
 
   // ─── Year Card ───────────────────────────────────────────────
   const renderYearCard = ({ item }: { item: YearGroup }) => (
-    <TouchableOpacity
-      onPress={() => setDetailGroup(item)}
-      activeOpacity={0.85}
-      style={styles.yearBundleCard}
-    >
-      <Image
-        source={{ uri: item.entries[0]?.image_url }}
-        style={styles.yearBundleImage}
-        resizeMode="cover"
-      />
-      <View style={styles.yearBundleOverlay} />
-      <View style={styles.yearBundleContent}>
-        <Text style={styles.yearBundleTitle}>{item.title || item.year}</Text>
-        {/* Not repeated when the bundle is named after its year ("2021"). */}
-        {item.show_year !== false && !!item.year && String(item.year) !== (item.title || '').trim() && (
-          <Text style={styles.yearBundleSubtitle}>{item.year}</Text>
-        )}
-        {!!item.subtitle && (
-          <Text style={styles.yearBundleSubtitle}>{item.subtitle}</Text>
-        )}
-        <Text style={styles.yearBundleMeta}>
-          {item.entries.length} {item.entries.length === 1 ? 'image' : 'images'}
-          <Text style={styles.yearBundleHint}>  ·  Tap to open</Text>
-        </Text>
-      </View>
+    <View style={styles.yearBundleCard}>
       <TouchableOpacity
+        onPress={() => setDetailGroup(item)}
+        activeOpacity={0.85}
+        style={StyleSheet.absoluteFill}
+      >
+        <Image
+          source={{ uri: item.entries[0]?.image_url }}
+          style={styles.yearBundleImage}
+          resizeMode="cover"
+        />
+        <View style={styles.yearBundleOverlay} />
+        <View style={styles.yearBundleContent}>
+          <Text style={styles.yearBundleTitle}>{item.title || item.year}</Text>
+          {/* Not repeated when the bundle is named after its year ("2021"). */}
+          {item.show_year !== false && !!item.year && String(item.year) !== (item.title || '').trim() && (
+            <Text style={styles.yearBundleSubtitle}>{item.year}</Text>
+          )}
+          {!!item.subtitle && (
+            <Text style={styles.yearBundleSubtitle}>{item.subtitle}</Text>
+          )}
+          <Text style={styles.yearBundleMeta}>
+            {item.entries.length} {item.entries.length === 1 ? 'image' : 'images'}
+            <Text style={styles.yearBundleHint}>  ·  Tap to open</Text>
+          </Text>
+        </View>
+      </TouchableOpacity>
+      {/* Next to the card's button, not in it, or a screen reader can't reach it. */}
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel={`Edit ${item.title || item.year}`}
         onPress={() => openEditBundle(item)}
         style={{ position: 'absolute', top: 12, right: 12, backgroundColor: 'rgba(244, 241, 236, 0.92)', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5, flexDirection: 'row', alignItems: 'center', gap: 4 }}
       >
         <Image source={icons.upload} style={{ width: 12, height: 12 }} tintColor="#1A1817" resizeMode="contain" />
         <Text style={{ color: '#1A1817', fontSize: 12, fontFamily: 'DMSans-Regular' }}>Edit</Text>
       </TouchableOpacity>
-    </TouchableOpacity>
+    </View>
   );
 
   // An iPhone only shows a pop-up on top of another one when it is rendered
@@ -508,9 +519,11 @@ const Collections = () => {
           ) : (
             <ScrollView showsVerticalScrollIndicator={false}>
               <View className="flex-row flex-wrap">
-                {bucketImages.map((img) => (
+                {bucketImages.map((img, index) => (
                   <TouchableOpacity
                     key={img.name}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Picture ${index + 1}`}
                     onPress={() => {
                       bucketOnPick?.(img.url);
                       setBucketModal(false);
@@ -828,6 +841,8 @@ const Collections = () => {
                   <SalonLogo style={{ width: 120, height: 52 }} resizeMode="contain"
                   />
                   <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel="Add a collection image"
                     onPress={() => setAddModal(true)}
                     style={{ backgroundColor: '#1A1817', borderRadius: 999, width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}
                   >
@@ -847,7 +862,7 @@ const Collections = () => {
       {/* Android keeps a grey strip behind the clock and the bottom bar unless
           the pop-up is allowed to draw there. */}
       <Modal
-        visible={!!detailGroup}
+        visible={!!detailGroup || removeImagePopUp.isShowing}
         animationType="slide"
         statusBarTranslucent
         navigationBarTranslucent
@@ -856,7 +871,12 @@ const Collections = () => {
         <SafeAreaView className="bg-cream flex-1">
           {/* Detail header */}
           <View className="px-4 pt-4 pb-3 flex-row items-center">
-            <TouchableOpacity onPress={() => setDetailGroup(null)} className="mr-3">
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Back"
+              onPress={() => setDetailGroup(null)}
+              className="mr-3"
+            >
               <Image source={icons.leftArrow} className="w-6 h-6" tintColor="#6B635A" resizeMode="contain" />
             </TouchableOpacity>
             <View className="flex-1">
@@ -872,6 +892,8 @@ const Collections = () => {
               ) : null}
             </View>
             <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Add an image to this collection"
         onPress={() => { setLockedTitle(detailGroup!.title || null); setNewTitle(detailGroup!.title ?? ''); setLockedYear(detailGroup!.year ?? null); setNewYear(detailGroup!.year ?? ''); setShowNewYearInput(false); setAddModal(true); }}
               className="bg-ink rounded-full w-9 h-9 items-center justify-center"
             >
@@ -907,12 +929,16 @@ const Collections = () => {
                   {/* Edit & Delete */}
                   <View style={{ position: 'absolute', top: 8, right: 8, gap: 6 }}>
                     <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel="Edit this image"
                       onPress={() => openEditImage(item)}
                       className="bg-field w-7 h-7 rounded-full items-center justify-center"
                     >
                       <Image source={icons.upload} className="w-3 h-3" tintColor="#1A1817" resizeMode="contain" />
                     </TouchableOpacity>
                     <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel="Remove this image"
                       onPress={() => handleDelete(item)}
                       className="bg-field w-7 h-7 rounded-full items-center justify-center"
                     >
@@ -951,6 +977,7 @@ const Collections = () => {
             errorText={removeImageError}
             onConfirm={() => void confirmRemoveImage()}
             onCancel={closeRemoveImage}
+            onDismiss={removeImagePopUp.onDismiss}
           />
           {addImageModal}
           {editImageModal}
@@ -961,7 +988,12 @@ const Collections = () => {
       {detailGroup ? null : addImageModal}
 
       {/* ─── Edit Bundle Modal ─────────────────────────────── */}
-      <Modal visible={editBundleModal} transparent animationType="slide" onRequestClose={() => setEditBundleModal(false)}>
+      <Modal
+        visible={editBundleModal || deleteBundlePopUp.isShowing}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setEditBundleModal(false)}
+      >
         {/* Android shrinks the sheet to the space above the keyboard; an iPhone
             scrolls to the box being typed in. */}
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? undefined : 'height'}>
@@ -1105,6 +1137,7 @@ const Collections = () => {
           errorText={deleteBundleError}
           onConfirm={() => void confirmDeleteBundleNow()}
           onCancel={() => { setConfirmDeleteBundle(false); setDeleteBundleError(null); }}
+          onDismiss={deleteBundlePopUp.onDismiss}
         />
       </Modal>
 
