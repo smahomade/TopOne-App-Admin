@@ -22,6 +22,7 @@ name: Salons and opening hours
 - scrollUntilVisible:
     element: "Tuesday"
     centerElement: true
+    timeout: 60000
 # Monday's opening time
 - tapOn:
     text: "09:30"
@@ -33,6 +34,7 @@ name: Salons and opening hours
 - scrollUntilVisible:
     element: "Save Changes"
     centerElement: true
+    timeout: 60000
 - tapOn: "Save Changes"
 - extendedWaitUntil:
     visible: "Check Monday's hours"
@@ -42,6 +44,7 @@ name: Salons and opening hours
     element: "25:00"
     direction: UP
     centerElement: true
+    timeout: 60000
 - tapOn: "25:00"
 - eraseText: 6
 - inputText: "9.15"
@@ -49,6 +52,7 @@ name: Salons and opening hours
 - scrollUntilVisible:
     element: "Save Changes"
     centerElement: true
+    timeout: 60000
 - tapOn: "Save Changes"
 - extendedWaitUntil:
     notVisible: "Edit Location"
@@ -72,6 +76,7 @@ name: Salons and opening hours
 - scrollUntilVisible:
     element: "Delete Location"
     centerElement: true
+    timeout: 60000
 - tapOn: "Delete Location"
 - extendedWaitUntil:
     visible: "Remove location"
@@ -110,6 +115,7 @@ name: Salons and opening hours
 - scrollUntilVisible:
     element: "Cancel"
     centerElement: true
+    timeout: 60000
 # The button, not the title at the top
 - tapOn:
     text: "Add Location"
@@ -135,6 +141,7 @@ name: Salons and opening hours
 - scrollUntilVisible:
     element: "Delete Location"
     centerElement: true
+    timeout: 60000
 - tapOn: "Delete Location"
 - extendedWaitUntil:
     visible: "Remove location"

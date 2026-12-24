@@ -37,6 +37,7 @@ name: The logo, Profile and signing out
 - scrollUntilVisible:
     element: "Save new logo"
     centerElement: true
+    timeout: 60000
 - takeScreenshot: 7-03-new-logo
 - tapOn: "Save new logo"
 - extendedWaitUntil:
@@ -52,6 +53,7 @@ name: The logo, Profile and signing out
 - scrollUntilVisible:
     element: "Go back to the original TopOne logo"
     centerElement: true
+    timeout: 60000
 - tapOn: "Go back to the original TopOne logo"
 - extendedWaitUntil:
     notVisible: "Change logo"
@@ -67,6 +69,10 @@ name: The logo, Profile and signing out
     visible: "mia@example.com"
     timeout: 20000
 - takeScreenshot: 7-05-profile
+- scrollUntilVisible:
+    element: "Enter your last name"
+    centerElement: true
+    timeout: 60000
 - tapOn: "Enter your last name"
 - eraseText: 20
 # A name the phone's autocorrect would change
@@ -78,17 +84,24 @@ name: The logo, Profile and signing out
 - scrollUntilVisible:
     element: "Update Profile"
     centerElement: true
+    timeout: 60000
 - tapOn: "Update Profile"
 - extendedWaitUntil:
     visible: "First name needed"
     timeout: 10000
 - tapOn: "OK"
+- scrollUntilVisible:
+    element: "Enter your first name"
+    direction: UP
+    centerElement: true
+    timeout: 60000
 - tapOn: "Enter your first name"
 - inputText: "Mia"
 - pressKey: Enter
 - scrollUntilVisible:
     element: "Update Profile"
     centerElement: true
+    timeout: 60000
 - tapOn: "Update Profile"
 - extendedWaitUntil:
     visible: "Profile saved"
@@ -103,6 +116,7 @@ name: The logo, Profile and signing out
 - scrollUntilVisible:
     element: "Sign Out"
     centerElement: true
+    timeout: 60000
 - tapOn: "Sign Out"
 - extendedWaitUntil:
     visible: "LOG IN HERE"
