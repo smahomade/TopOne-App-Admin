@@ -11,6 +11,7 @@ import LoadProblem from '../../components/LoadProblem';
 import { icons } from '../../constants';
 import { useLocation } from '../../context/LocationContext';
 import { getErrorText } from '../../lib/errors';
+import { useBoxInView } from '../../lib/useBoxInView';
 import { useRetryOnReturn } from '../../lib/useRetryOnReturn';
 import { useSheetBottom } from '../../lib/useSheetBottom';
 import { useStillShowing } from '../../lib/useStillShowing';
@@ -61,6 +62,7 @@ const Services = () => {
   const [duration, setDuration] = useState('');
   const [showAddForm, setShowAddForm] = useState(false);
   const pageRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const keepBoxInView = useBoxInView(pageRef);
   // How far down the page the Add New Service form starts, once it's open
   const addFormTop = useRef<number | null>(null);
 
@@ -457,6 +459,7 @@ const Services = () => {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? undefined : 'height'}>
       <ScrollView
         ref={pageRef}
+        onLayout={keepBoxInView}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 40 }}
         keyboardShouldPersistTaps="handled"

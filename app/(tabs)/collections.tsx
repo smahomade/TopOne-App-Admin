@@ -556,10 +556,13 @@ const Collections = () => {
 
   const addImageModal = (
     <Modal visible={addModal} transparent animationType="slide" onRequestClose={closeAdd}>
-      <View className="flex-1 justify-end" style={{ paddingTop: topInset, backgroundColor: 'rgba(0,0,0,0.6)' }}>
-        {/* An iPhone scrolls to the box being typed in, above the keyboard.
-            Android makes room for the keyboard by itself in a pop-up. It starts
-            below the clock, so nothing scrolls underneath it. */}
+      {/* So every box can be reached with the keyboard open: Android shrinks the
+          pop-up, and an iPhone scrolls to the box being typed in. It starts
+          below the clock, so nothing scrolls underneath it. */}
+      <KeyboardAvoidingView
+        style={{ flex: 1, paddingTop: topInset, backgroundColor: 'rgba(0,0,0,0.6)' }}
+        behavior={Platform.OS === 'ios' ? undefined : 'height'}
+      >
         <ScrollView
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets
@@ -712,7 +715,7 @@ const Collections = () => {
             </TouchableOpacity>
           </View>
         </ScrollView>
-      </View>
+      </KeyboardAvoidingView>
       {bucketPickerModal}
     </Modal>
   );
