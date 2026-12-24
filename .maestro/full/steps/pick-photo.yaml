@@ -3,9 +3,11 @@
 # photos differently, so if no name fits it taps where a photo is.
 appId: com.topone.admin
 ---
+# On a new simulated iPhone the picker can stay empty for more than half a
+# minute the first time it opens
 - extendedWaitUntil:
     visible: "Allow Full Access|Photo, .*|.*, Photo, .*"
-    timeout: 20000
+    timeout: 90000
     optional: true
 - tapOn:
     text: "Allow Full Access"
@@ -31,6 +33,6 @@ appId: com.topone.admin
           point: "17%,45%"
 - extendedWaitUntil:
     visible: "Choose"
-    timeout: 20000
+    timeout: 60000
 - takeScreenshot: ${PICTURE}-crop
 - tapOn: "Choose"

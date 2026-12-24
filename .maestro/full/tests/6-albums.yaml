@@ -28,6 +28,7 @@ name: Photo albums
 - pressKey: Enter
 - tapOn: "Year \\(e.g. 2025\\)"
 - inputText: "2026"
+- tapOn: "Done"
 - scrollUntilVisible:
     element: "Add to Collection"
     centerElement: true

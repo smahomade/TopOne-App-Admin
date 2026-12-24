@@ -26,6 +26,8 @@ name: Services and prices
 - eraseText: 5
 - inputText: "38.50"
 - takeScreenshot: 3-03-odd-price
+# An iPhone's number keyboard has no return key, so the app adds a Done button
+- tapOn: "Done"
 - scrollUntilVisible:
     element: "Save Changes"
     centerElement: true
@@ -39,6 +41,7 @@ name: Services and prices
 - tapOn: "Price"
 - eraseText: 6
 - inputText: "38"
+- tapOn: "Done"
 - scrollUntilVisible:
     element: "Save Changes"
     centerElement: true
@@ -77,12 +80,14 @@ name: Services and prices
 - pressKey: Enter
 - tapOn: "Duration in minutes.*"
 - inputText: "15"
+- tapOn: "Done"
 - scrollUntilVisible:
     element: "Role \\(e.g. Senior Stylist\\)"
     centerElement: true
     timeout: 60000
 - tapOn: "Price .*, or empty .*"
 - inputText: "12"
+- tapOn: "Done"
 - tapOn: "Role \\(e.g. Senior Stylist\\)"
 - inputText: "Stylist"
 - pressKey: Enter
