@@ -85,12 +85,16 @@ const RolesModal = ({
                 </View>
                 <View className="flex-row gap-2">
                   <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={`Edit ${roleItem.role}`}
                     onPress={() => handleEditRole(roleItem, selectedService)}
                     className="bg-ink rounded-lg px-3 py-2"
                   >
                     <Text className="text-cream font-psemibold text-xs">Edit</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={`Delete ${roleItem.role}`}
                     onPress={() => roleItem.id && handleDeleteRole(roleItem.id)}
                     className="bg-card rounded-lg px-3 py-2"
                   >

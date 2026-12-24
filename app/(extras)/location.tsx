@@ -514,9 +514,11 @@ const Location = () => {
           ) : (
             <ScrollView showsVerticalScrollIndicator={false}>
               <View className="flex-row flex-wrap">
-                {bucketImages.map((img) => (
+                {bucketImages.map((img, index) => (
                   <TouchableOpacity
                     key={img.name}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Picture ${index + 1}`}
                     onPress={() => {
                       bucketOnPick?.(img.url);
                       setBucketModal(false);
@@ -553,6 +555,8 @@ const Location = () => {
         ListHeaderComponent={() => (
           <View className="px-4 pt-6 pb-4">
             <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Back"
               onPress={() => router.back()}
               className="mb-4 self-start"
               activeOpacity={0.7}

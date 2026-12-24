@@ -12,6 +12,7 @@ import { icons } from '../../constants';
 import { useLocation } from '../../context/LocationContext';
 import { getErrorText } from '../../lib/errors';
 import { useRetryOnReturn } from '../../lib/useRetryOnReturn';
+import { useStillShowing } from '../../lib/useStillShowing';
 import SalonLogo from '../../components/SalonLogo';
 
 // A price in pounds or a duration in minutes. Empty is null: customers then see
@@ -75,6 +76,10 @@ const Services = () => {
   const [pendingServiceDelete, setPendingServiceDelete] = useState<any>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  // Both open on top of the options sheet, which has to close after them.
+  const editSheet = useStillShowing(editModal);
+  const deletePricePopUp = useStillShowing(!!pendingRoleDelete);
 
   useEffect(() => {
     if (selectedLocationId) {
@@ -329,7 +334,13 @@ const Services = () => {
   // The edit sheet opens on top of the options sheet, inside its Modal: an
   // iPhone drops a pop-up that opens while another is still closing.
   const editServiceModal = (
-    <Modal visible={editModal} transparent animationType="slide" onRequestClose={() => setEditModal(false)}>
+    <Modal
+      visible={editModal}
+      transparent
+      animationType="slide"
+      onDismiss={editSheet.onDismiss}
+      onRequestClose={() => setEditModal(false)}
+    >
       {/* So every field can be reached with the keyboard open: Android shrinks
           the page, and an iPhone scrolls to the box being typed in. */}
       <KeyboardAvoidingView
@@ -551,7 +562,7 @@ const Services = () => {
         {/* Roles Modal */}
         <RolesModal
           selectedService={selectedService}
-          showRolesModal={showRolesModal}
+          showRolesModal={showRolesModal || editSheet.isShowing || deletePricePopUp.isShowing}
           setShowRolesModal={setShowRolesModal}
           handleDeleteRole={handleDeleteRole}
           handleEditRole={openEditRole}
@@ -574,6 +585,7 @@ const Services = () => {
             errorText={deleteError}
             onConfirm={() => void confirmDeleteRole()}
             onCancel={() => setPendingRoleDelete(null)}
+            onDismiss={deletePricePopUp.onDismiss}
           />
           {editServiceModal}
         </RolesModal>

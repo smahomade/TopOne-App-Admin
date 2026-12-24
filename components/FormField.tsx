@@ -18,6 +18,8 @@ const FormField = ({title, value, placeholder, handleChangeText, editable = true
             onChangeText={handleChangeText}
             secureTextEntry={props.secureTextEntry || false}
             autoCapitalize="none"
+            // Or the phone "corrects" names as they are saved
+            autoCorrect={false}
             style={{ color: textColor }}  // Apply text color
           />
         </View>
