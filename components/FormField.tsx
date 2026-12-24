@@ -4,6 +4,22 @@ import React, { useState } from 'react'
 import { icons, images } from '../constants'
 
 const FormField = ({title, value, placeholder, handleChangeText, editable = true, textColor = '#1A1817', OtherStyles, secret = false, ...props}) => {
+  const [isShown, setIsShown] = useState(false);
+
+  // Shows or hides a password or auth code, like in the customer app.
+  const eyeButton = (
+    <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityLabel={`${isShown ? 'Hide' : 'Show'} ${title.toLowerCase()}`}
+      // The picture is small, so taps just outside it count too
+      hitSlop={12}
+      onPress={() => setIsShown(!isShown)}
+      className="ml-3"
+    >
+      <Image source={isShown ? icons.eyeHide : icons.eye} className="w-6 h-6" resizeMode="contain" />
+    </TouchableOpacity>
+  );
+
   return (
     <View className={`space-y-2 ${OtherStyles}`}>
       <Text className={`text-base font-pmedium ${editable ? (props.titleColor || 'text-muted') : 'text-faint'}`}>{title}</Text>
@@ -16,18 +32,20 @@ const FormField = ({title, value, placeholder, handleChangeText, editable = true
             placeholder={placeholder}
             placeholderTextColor="#8A8178"
             onChangeText={handleChangeText}
-            secureTextEntry={props.secureTextEntry || false}
+            secureTextEntry={!!props.secureTextEntry && !isShown}
             autoCapitalize="none"
             // Or the phone "corrects" names as they are saved
             autoCorrect={false}
             style={{ color: textColor }}  // Apply text color
           />
+          {props.secureTextEntry ? eyeButton : null}
         </View>
       ) : (
         <View className="border-2 border-line w-full h-14 px-4 rounded-2xl flex-row items-center" style={{ backgroundColor: '#EDE8E1' }}>
-          <Text style={{ color: '#8A8178', flex: 1, letterSpacing: secret ? 4 : 0 }} className="font-psemibold text-base">
-            {secret ? '••••••' : (value || placeholder)}
+          <Text style={{ color: '#8A8178', flex: 1, letterSpacing: secret && !isShown ? 4 : 0 }} className="font-psemibold text-base">
+            {secret && !isShown ? '••••••' : (value || placeholder)}
           </Text>
+          {secret ? eyeButton : null}
         </View>
       )}
     </View>

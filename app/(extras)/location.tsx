@@ -536,7 +536,7 @@ const Location = () => {
           )}
 
           <TouchableOpacity onPress={() => setBucketModal(false)} className="items-center py-3 mt-3">
-            <Text className="text-muted font-pregular">Cancel</Text>
+            <Text className="text-danger font-pregular">Cancel</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -720,7 +720,7 @@ const Location = () => {
               </TouchableOpacity>
 
               <TouchableOpacity onPress={() => setAddModal(false)} className="items-center py-2">
-                <Text className="text-muted font-pregular">Cancel</Text>
+                <Text className="text-danger font-pregular">Cancel</Text>
               </TouchableOpacity>
             </ScrollView>
           </View>
@@ -849,7 +849,7 @@ const Location = () => {
               </TouchableOpacity>
 
               <TouchableOpacity onPress={() => setEditModal(false)} className="items-center py-2">
-                <Text className="text-muted font-pregular">Cancel</Text>
+                <Text className="text-ink font-pregular">Cancel</Text>
               </TouchableOpacity>
             </ScrollView>
           </View>

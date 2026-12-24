@@ -19,14 +19,19 @@ import { router, useFocusEffect } from 'expo-router';
 import { supabase } from '../../lib/supabase';
 import { getErrorText } from '../../lib/errors';
 import { readPhoto } from '../../lib/photo';
+import { useHomeOffers } from '../../lib/useHomeOffers';
 import { useRetryOnReturn } from '../../lib/useRetryOnReturn';
 import { useSheetBottom } from '../../lib/useSheetBottom';
+import { useWaitingConversations } from '../../lib/useWaitingConversations';
 import * as ImagePicker from 'expo-image-picker';
 import { useLocation } from '../../context/LocationContext';
 import LoadProblem from '../../components/LoadProblem';
+import NewTag from '../../components/NewTag';
 import SalonLogo from '../../components/SalonLogo';
+import ShowMoreOffers from '../../components/ShowMoreOffers';
 import ChangeLogoModal from '../../components/ChangeLogoModal';
 import OfferFields from '../../components/OfferFields';
+import WaitingMessages from '../../components/WaitingMessages';
 import {
   EMPTY_OFFER,
   getOfferColumns,
@@ -42,6 +47,7 @@ type Banner = {
   description: string;
   long_description: string;
   image_url: string;
+  location_id: string | null;
   sort_order: number;
   text_align: 'left' | 'right';
 } & OfferColumns;
@@ -59,6 +65,8 @@ const Home = () => {
   const [banners, setBanners] = useState<Banner[]>([]);
   const [loadingBanners, setLoadingBanners] = useState(true);
   const [bannersFailed, setBannersFailed] = useState(false);
+  const { hiddenCount, isNew, isOpen, newHiddenCount, openList, shownOffers, toggleList } = useHomeOffers(banners);
+  const { failed: messagesFailed, reload: reloadMessages, waiting } = useWaitingConversations();
 
   // Edit modal state
   const [editModal, setEditModal] = useState(false);
@@ -95,7 +103,11 @@ const Home = () => {
     refreshUserName();
 
     // Re-fetch name whenever auth state changes (e.g. after login)
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      // Reading the name renews the login first when the phone's clock is over
+      // an hour ahead, so doing it after every renewal would never stop.
+      if (event === 'TOKEN_REFRESHED') return;
+
       if (session?.user) {
         fetchUserName(session.user.id);
       } else {
@@ -145,7 +157,7 @@ const Home = () => {
 
     const { data, error } = await supabase
       .from('banners')
-      .select('id, title, description, long_description, image_url, sort_order, text_align, discount_percent, discount_targets, new_clients_only, ends_on')
+      .select('id, title, description, long_description, image_url, location_id, sort_order, text_align, discount_percent, discount_targets, new_clients_only, ends_on')
       .eq('location_id', selectedLocationId)
       .order('sort_order', { ascending: true });
 
@@ -160,6 +172,7 @@ const Home = () => {
 
   const retryLoading = () => {
     refreshUserName();
+    void reloadMessages();
     if (selectedLocationId) void fetchBanners();
     else void refreshLocations();
   };
@@ -378,6 +391,8 @@ const Home = () => {
       setNewDesc('');
       setNewLongDesc('');
       setNewImageUri(null);
+      // It goes at the end, so open the list for them to see it there.
+      openList();
       await fetchBanners();
     } catch (err: any) {
       Alert.alert('Upload failed', getErrorText(err, 'Failed to upload banner.'));
@@ -410,6 +425,12 @@ const Home = () => {
           borderRadius: 16,
         }}
       />
+
+      {isNew(item) && (
+        <View className="absolute top-3 left-3">
+          <NewTag />
+        </View>
+      )}
 
       <View className="absolute top-3 right-3 bg-field px-2 py-1 rounded-lg flex-row items-center">
         <Image
@@ -489,7 +510,7 @@ const Home = () => {
             onPress={() => setBucketModal(false)}
             className="items-center py-3 mt-3"
           >
-            <Text className="text-muted font-pregular">Cancel</Text>
+            <Text className="text-danger font-pregular">Cancel</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -501,12 +522,14 @@ const Home = () => {
     // bar, and leaving it twice cut the page off above the tabs.
     <SafeAreaView edges={['top', 'left', 'right']} className="bg-cream flex-1">
       <FlatList
-        data={banners}
+        data={shownOffers}
         keyExtractor={(item) => item.id}
         renderItem={renderBanner}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 32 }}
-        ListHeaderComponent={() => (
+        // Not a function: that would build the whole top of the page again each
+        // time something on it changes.
+        ListHeaderComponent={(
           <View className="px-4 pt-6 pb-4">
             <View className="flex-row justify-between items-center mb-5">
               <View>
@@ -545,6 +568,8 @@ const Home = () => {
               <Text className="text-ink font-psemibold text-sm">{selectedLocationName || 'Select Location'}</Text>
             </TouchableOpacity>
 
+            <WaitingMessages conversations={waiting} failed={messagesFailed} onRetry={reloadMessages} />
+
             <Text className="text-ink font-display text-[22px] mb-3">What's on</Text>
 
             {loadProblem ? (
@@ -572,6 +597,11 @@ const Home = () => {
             )}
           </View>
         )}
+        ListFooterComponent={
+          hiddenCount > 0 ? (
+            <ShowMoreOffers hiddenCount={hiddenCount} isOpen={isOpen} newCount={newHiddenCount} onPress={toggleList} />
+          ) : undefined
+        }
       />
 
       <Modal visible={addModal} transparent animationType="slide" onRequestClose={() => { if (!adding) setAddModal(false); }}>
@@ -713,7 +743,7 @@ const Home = () => {
             </TouchableOpacity>
 
             <TouchableOpacity onPress={() => setAddModal(false)} className="items-center py-2">
-              <Text className="text-muted font-pregular">Cancel</Text>
+              <Text className="text-danger font-pregular">Cancel</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>
@@ -867,7 +897,7 @@ const Home = () => {
             </TouchableOpacity>
 
             <TouchableOpacity onPress={() => setEditModal(false)} className="items-center py-2">
-              <Text className="text-muted font-pregular">Cancel</Text>
+              <Text className="text-ink font-pregular">Cancel</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>
@@ -926,7 +956,7 @@ const Home = () => {
               onPress={() => setLocationPickerVisible(false)}
               style={{ padding: 16, alignItems: 'center' }}
             >
-              <Text style={{ color: '#8A8178', fontFamily: 'DMSans-Regular', fontSize: 14 }}>Cancel</Text>
+              <Text style={{ color: '#B3261E', fontFamily: 'DMSans-Regular', fontSize: 14 }}>Cancel</Text>
             </TouchableOpacity>
           </View>
         </View>

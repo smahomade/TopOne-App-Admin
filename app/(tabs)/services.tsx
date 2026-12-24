@@ -3,6 +3,7 @@ import { View, ScrollView, TouchableOpacity, Image, Text, Alert, ActivityIndicat
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { supabase } from '../../lib/supabase';
 import CategorySelector from '../../components/CategorySelector';
+import NewCategoryModal from '../../components/NewCategoryModal';
 import ServiceList from '../../components/ServiceList';
 import AddServiceForm from '../../components/AddServiceForm';
 import RolesModal from '../../components/RolesModal';
@@ -47,6 +48,13 @@ const Services = () => {
 
   const [selectedCategory, setSelectedCategory] = useState<string>('Cuts');
   const [servicesData, setServicesData] = useState<Record<string, any[]>>({});
+  // Named with the + button. A category is only saved as part of its services,
+  // so until it has one it's kept here.
+  const [newCategory, setNewCategory] = useState<string | null>(null);
+  const [namingCategory, setNamingCategory] = useState(false);
+  const savedCategories = Object.keys(servicesData);
+  const isNewCategoryUnsaved = newCategory !== null && !savedCategories.includes(newCategory);
+  const categories = isNewCategoryUnsaved ? [...savedCategories, newCategory] : savedCategories;
   const [selectedService, setSelectedService] = useState(null);
   const [showRolesModal, setShowRolesModal] = useState(false);
   const [listState, setListState] = useState<'loading' | 'ready' | 'failed'>('loading');
@@ -93,16 +101,18 @@ const Services = () => {
     if (selectedLocationId) {
       setListState('loading');
       setServicesData({});
+      setNewCategory(null);
       fetchServices();
     }
   }, [selectedLocationId]);
 
   // Each location has its own categories, so fall back to its first one.
   useEffect(() => {
-    const categories = Object.keys(servicesData);
-    if (categories.length > 0 && !categories.includes(selectedCategory)) {
-      setSelectedCategory(categories[0]);
-      setMainCategory(categories[0]);
+    // Its first service saved it, so now it's a category like the others.
+    if (newCategory && savedCategories.includes(newCategory)) setNewCategory(null);
+    if (savedCategories.length > 0 && !categories.includes(selectedCategory)) {
+      setSelectedCategory(savedCategories[0]);
+      setMainCategory(savedCategories[0]);
     }
   }, [servicesData]);
 
@@ -188,6 +198,24 @@ const Services = () => {
     setShowAddForm(true);
   };
 
+  // Its first service is what saves a new category, so the form opens next.
+  const addCategory = (name: string) => {
+    setNewCategory(name);
+    setSelectedCategory(name);
+    setMainCategory(name);
+    setServiceCategory('');
+    addFormTop.current = null;
+    setShowAddForm(true);
+  };
+
+  const cancelAddForm = () => {
+    setShowAddForm(false);
+    if (!isNewCategoryUnsaved) return;
+    setNewCategory(null);
+    if (selectedCategory === newCategory) setSelectedCategory(savedCategories[0] ?? '');
+    if (mainCategory === newCategory) setMainCategory(savedCategories[0] ?? '');
+  };
+
   // Moves the page only as the form opens: its place changes again later, when a
   // service is added above it.
   const handleAddFormLayout = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
@@ -198,14 +226,18 @@ const Services = () => {
   };
 
   const handleAddService = () => {
-    if (!mainCategory.trim() || !service.trim() || !role.trim()) {
-      Alert.alert('Missing fields', 'Please fill in the category, service name and role.');
+    if (!categories.includes(mainCategory)) {
+      Alert.alert('Pick a category', 'Tap one under Main Category, or add a new one with + at the top of the page.');
+      return;
+    }
+    if (!service.trim() || !role.trim()) {
+      Alert.alert('Missing fields', 'Please fill in the service name and role.');
       return;
     }
     if (!isDurationOk(duration) || !isPriceOk(price)) return;
     void saveOnce(async () => {
       const { error } = await supabase.from('services').insert([{
-        main_category: mainCategory.trim(),
+        main_category: mainCategory,
         service_category: serviceCategory.trim() || null,
         service: service.trim(),
         price: readWholeNumber(price),
@@ -442,7 +474,7 @@ const Services = () => {
             )}
           </TouchableOpacity>
           <TouchableOpacity onPress={() => setEditModal(false)} className="items-center py-2">
-            <Text className="text-muted font-pregular">Cancel</Text>
+            <Text className="text-danger font-pregular">Cancel</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>
@@ -526,7 +558,7 @@ const Services = () => {
                 onPress={() => setLocationPickerVisible(false)}
                 style={{ padding: 16, alignItems: 'center' }}
               >
-                <Text style={{ color: '#8A8178', fontFamily: 'DMSans-Regular', fontSize: 14 }}>Cancel</Text>
+                <Text style={{ color: '#B3261E', fontFamily: 'DMSans-Regular', fontSize: 14 }}>Cancel</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -545,18 +577,27 @@ const Services = () => {
           <>
             {/* Category Selector */}
             <CategorySelector
-              servicesData={servicesData}
+              categories={categories}
               selectedCategory={selectedCategory}
               setSelectedCategory={setSelectedCategory}
+              onAddCategory={() => setNamingCategory(true)}
             />
 
             {/* Service List */}
-            <ServiceList
-              servicesData={servicesData}
-              selectedCategory={selectedCategory}
-              handleDetails={handleDetails}
-              handleDeleteService={handleDeleteService}
-            />
+            {isNewCategoryUnsaved && selectedCategory === newCategory ? (
+              <View className="px-4 py-10 items-center">
+                <Text className="text-muted font-pregular text-sm text-center">
+                  "{newCategory}" will be saved when you add its first service.
+                </Text>
+              </View>
+            ) : (
+              <ServiceList
+                servicesData={servicesData}
+                selectedCategory={selectedCategory}
+                handleDetails={handleDetails}
+                handleDeleteService={handleDeleteService}
+              />
+            )}
 
             {/* Add Service Button */}
             <TouchableOpacity
@@ -575,7 +616,7 @@ const Services = () => {
           <AddServiceForm
             mainCategory={mainCategory}
             setMainCategory={setMainCategory}
-            existingCategories={Object.keys(servicesData)}
+            existingCategories={categories}
             serviceCategory={serviceCategory}
             setServiceCategory={setServiceCategory}
             existingSections={[...new Set((servicesData[mainCategory] ?? []).map((g: any) => g.serviceCategory).filter(Boolean))] as string[]}
@@ -589,10 +630,17 @@ const Services = () => {
             setDuration={setDuration}
             handleAddService={handleAddService}
             adding={saving}
-            setShowAddForm={setShowAddForm}
+            onCancel={cancelAddForm}
           />
           </View>
         )}
+
+        <NewCategoryModal
+          visible={namingCategory}
+          categories={categories}
+          onAdd={addCategory}
+          onClose={() => setNamingCategory(false)}
+        />
 
         {/* Roles Modal */}
         <RolesModal
