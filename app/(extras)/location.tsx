@@ -10,6 +10,8 @@
   Alert,
   ScrollView,
   Switch,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import React, { useEffect, useRef, useState } from 'react';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -605,12 +607,13 @@ const Location = () => {
 
       
       <Modal visible={addModal} transparent animationType="slide" onRequestClose={() => { if (!adding) setAddModal(false); }}>
+        {/* So every box can be reached with the keyboard open: Android shrinks
+            the pop-up, and an iPhone scrolls to the box being typed in. */}
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? undefined : 'height'}>
         <View className="flex-1 justify-end" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
           <View className="bg-card rounded-t-2xl pt-5" style={{ maxHeight: '92%' }}>
             <View className="w-10 h-1 bg-field rounded-full self-center mb-3" />
             <Text className="text-ink font-psemibold text-xl px-5 mb-4">Add Location</Text>
-            {/* An iPhone scrolls to the box being typed in, above the keyboard.
-                Android makes room for the keyboard by itself in a pop-up. */}
             <ScrollView
               className="px-5"
               showsVerticalScrollIndicator={false}
@@ -722,17 +725,19 @@ const Location = () => {
             </ScrollView>
           </View>
         </View>
+        </KeyboardAvoidingView>
         {bucketPickerModal}
       </Modal>
 
      
       <Modal visible={editModal} transparent animationType="slide" onRequestClose={() => { if (!saving) setEditModal(false); }}>
+        {/* So every box can be reached with the keyboard open: Android shrinks
+            the pop-up, and an iPhone scrolls to the box being typed in. */}
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? undefined : 'height'}>
         <View className="flex-1 justify-end" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
           <View className="bg-card rounded-t-2xl pt-5" style={{ maxHeight: '92%' }}>
             <View className="w-10 h-1 bg-field rounded-full self-center mb-3" />
             <Text className="text-ink font-psemibold text-xl px-5 mb-4">Edit Location</Text>
-            {/* An iPhone scrolls to the box being typed in, above the keyboard.
-                Android makes room for the keyboard by itself in a pop-up. */}
             <ScrollView
               className="px-5"
               showsVerticalScrollIndicator={false}
@@ -849,6 +854,7 @@ const Location = () => {
             </ScrollView>
           </View>
         </View>
+        </KeyboardAvoidingView>
         {bucketPickerModal}
       </Modal>
 
