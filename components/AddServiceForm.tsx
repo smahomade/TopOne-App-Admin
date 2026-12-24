@@ -111,7 +111,7 @@ const AddServiceForm = ({
 
       {inputField(service, setService, 'Service name')}
       {inputField(duration, setDuration, 'Duration in minutes (optional)', true)}
-      {inputField(price, setPrice, 'Price (£), or empty for "Price on consultation"', true)}
+      {inputField(price, setPrice, 'Price (£), or empty if on consultation', true)}
       {inputField(role, setRole, 'Role (e.g. Senior Stylist)')}
 
       <TouchableOpacity
