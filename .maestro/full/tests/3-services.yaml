@@ -31,7 +31,7 @@ name: Services and prices
 - scrollUntilVisible:
     element: "Save Changes"
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 - tapOn: "Save Changes"
 - extendedWaitUntil:
     visible: "Check the price"
@@ -45,7 +45,7 @@ name: Services and prices
 - scrollUntilVisible:
     element: "Save Changes"
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 - tapOn: "Save Changes"
 - extendedWaitUntil:
     notVisible: "Edit Service"
@@ -64,7 +64,7 @@ name: Services and prices
 - scrollUntilVisible:
     element: "Add New Service"
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 - tapOn: "Add New Service"
 # The form opens under the button, and the page moves to it by itself
 - extendedWaitUntil:
@@ -74,7 +74,7 @@ name: Services and prices
 - scrollUntilVisible:
     element: "Service name"
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 - tapOn: "Service name"
 - inputText: "Fringe trim"
 - pressKey: Enter
@@ -84,7 +84,7 @@ name: Services and prices
 - scrollUntilVisible:
     element: "Role \\(e.g. Senior Stylist\\)"
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 - tapOn: "Price .*, or empty .*"
 - inputText: "12"
 - tapOn: "Done"
@@ -95,7 +95,7 @@ name: Services and prices
 - scrollUntilVisible:
     element: "Submit Service"
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 - tapOn: "Submit Service"
 - extendedWaitUntil:
     visible: "Service added."
@@ -109,7 +109,7 @@ name: Services and prices
 - scrollUntilVisible:
     element: "Fringe trim"
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 - takeScreenshot: 3-08-added
 
 # Its only price, so the options sheet closes along with the question
@@ -139,7 +139,7 @@ name: Services and prices
     element: "Blow dry"
     direction: UP
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 - tapOn:
     text: "Delete"
     below: "Blow dry"

@@ -98,9 +98,10 @@ name: Signing in and answering customers
       WITH: '{"table": "messages", "of": "ben@example.com", "count": 1, "where": {"content": "Hello Ben", "sender_is_admin": true}}'
 
 - tapOn: "Close"
-- extendedWaitUntil:
-    visible: "Confirm"
-    timeout: 10000
+- runFlow:
+    file: ../steps/wait-or-record.yaml
+    env:
+      LOOK_FOR: "Confirm"
 - takeScreenshot: 1-09-close
 - tapOn: "Confirm"
 - extendedWaitUntil:

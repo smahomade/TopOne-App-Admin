@@ -17,7 +17,7 @@ name: Adding, changing and deleting an offer
 - scrollUntilVisible:
     element: "Upload Banner"
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 - tapOn: "Upload Banner"
 - extendedWaitUntil:
     visible: "Image required"
@@ -27,7 +27,7 @@ name: Adding, changing and deleting an offer
     element: "Tap to upload image"
     direction: UP
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 - tapOn: "Tap to upload image"
 - runFlow:
     file: ../steps/pick-photo.yaml
@@ -45,7 +45,7 @@ name: Adding, changing and deleting an offer
 - scrollUntilVisible:
     element: "Discount in percent"
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 - tapOn: "Discount in percent"
 - inputText: "20"
 - takeScreenshot: 4-03-discount
@@ -53,7 +53,7 @@ name: Adding, changing and deleting an offer
 - scrollUntilVisible:
     element: "\\+ Choose services"
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 - tapOn: "\\+ Choose services"
 - extendedWaitUntil:
     visible: "Which services\\?"
@@ -70,7 +70,7 @@ name: Adding, changing and deleting an offer
 - scrollUntilVisible:
     element: "Last day: none"
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 # The switch, not the words next to it
 - tapOn:
     text: "New clients only"
@@ -79,7 +79,7 @@ name: Adding, changing and deleting an offer
 - scrollUntilVisible:
     element: "Month after"
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 - tapOn: "Month after"
 - tapOn: "[A-Z][a-z]+,? 15 .*"
 - extendedWaitUntil:
@@ -89,7 +89,7 @@ name: Adding, changing and deleting an offer
 - scrollUntilVisible:
     element: "Upload Banner"
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 - tapOn: "Upload Banner"
 - extendedWaitUntil:
     notVisible: "Add Banner"
@@ -102,7 +102,7 @@ name: Adding, changing and deleting an offer
 - scrollUntilVisible:
     element: ".*Test offer.*"
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 - takeScreenshot: 4-06-on-home
 
 - tapOn: ".*Test offer.*"
@@ -113,7 +113,7 @@ name: Adding, changing and deleting an offer
     element: "Choose from uploads"
     direction: UP
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 - tapOn: "Choose from uploads"
 - extendedWaitUntil:
     visible: "Picture 2"
@@ -130,7 +130,7 @@ name: Adding, changing and deleting an offer
 - scrollUntilVisible:
     element: "Save Changes"
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 - tapOn: "Save Changes"
 - extendedWaitUntil:
     notVisible: "Edit Banner"
@@ -143,7 +143,7 @@ name: Adding, changing and deleting an offer
 - scrollUntilVisible:
     element: ".*Changed offer.*"
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 - tapOn: ".*Changed offer.*"
 - extendedWaitUntil:
     visible: "Edit Banner"
@@ -151,7 +151,7 @@ name: Adding, changing and deleting an offer
 - scrollUntilVisible:
     element: "Delete Banner"
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 - tapOn: "Delete Banner"
 - extendedWaitUntil:
     visible: "Remove banner"

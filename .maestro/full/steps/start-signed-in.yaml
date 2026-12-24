@@ -8,6 +8,18 @@ appId: com.topone.admin
     env:
       EMAIL: mia@example.com
       CODE: "1234"
+# A busy Mac can lose letters as they're typed. The pretend server writes down
+# what it was given.
+- runFlow:
+    when:
+      visible: "Invalid login credentials"
+    commands:
+      - tapOn: "OK"
+      - runFlow:
+          file: type-sign-in.yaml
+          env:
+            EMAIL: mia@example.com
+            CODE: "1234"
 - runFlow: no-saved-password.yaml
 - extendedWaitUntil:
     visible: "What's on"

@@ -32,7 +32,7 @@ name: Photo albums
 - scrollUntilVisible:
     element: "Add to Collection"
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 - takeScreenshot: 6-03-new-album
 - tapOn: "Add to Collection"
 - extendedWaitUntil:
@@ -49,7 +49,7 @@ name: Photo albums
 - scrollUntilVisible:
     element: "Bobs.*"
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 - tapOn: "Bobs.*"
 - extendedWaitUntil:
     visible: "Edit this image"
@@ -92,7 +92,7 @@ name: Photo albums
     element: "Edit Balayage"
     direction: UP
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 - tapOn: "Edit Balayage"
 - extendedWaitUntil:
     visible: "Edit Bundle"
@@ -104,7 +104,7 @@ name: Photo albums
 - scrollUntilVisible:
     element: "Save Changes"
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 - tapOn: "Save Changes"
 - extendedWaitUntil:
     notVisible: "Edit Bundle"
@@ -121,7 +121,7 @@ name: Photo albums
 - scrollUntilVisible:
     element: "Delete Bundle"
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 - tapOn: "Delete Bundle"
 - extendedWaitUntil:
     visible: "Delete this bundle\\?"

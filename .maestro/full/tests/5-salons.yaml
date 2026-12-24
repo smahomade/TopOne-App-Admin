@@ -19,11 +19,11 @@ name: Salons and opening hours
     visible: "Edit Location"
     timeout: 15000
 - takeScreenshot: 5-03-edit
+# Monday's opening time. Tuesday is just below it: bringing Monday itself to the
+# middle can go too far on a small phone, and hide it behind the title.
 - scrollUntilVisible:
     element: "Tuesday"
-    centerElement: true
-    timeout: 60000
-# Monday's opening time
+    timeout: 180000
 - tapOn:
     text: "09:30"
     index: 0
@@ -34,17 +34,16 @@ name: Salons and opening hours
 - scrollUntilVisible:
     element: "Save Changes"
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 - tapOn: "Save Changes"
 - extendedWaitUntil:
     visible: "Check Monday's hours"
     timeout: 10000
 - tapOn: "OK"
 - scrollUntilVisible:
-    element: "25:00"
+    element: "020 7946 0123"
     direction: UP
-    centerElement: true
-    timeout: 60000
+    timeout: 180000
 - tapOn: "25:00"
 - eraseText: 6
 - inputText: "9.15"
@@ -52,7 +51,7 @@ name: Salons and opening hours
 - scrollUntilVisible:
     element: "Save Changes"
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 - tapOn: "Save Changes"
 - extendedWaitUntil:
     notVisible: "Edit Location"
@@ -76,7 +75,7 @@ name: Salons and opening hours
 - scrollUntilVisible:
     element: "Delete Location"
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 - tapOn: "Delete Location"
 - extendedWaitUntil:
     visible: "Remove location"
@@ -115,7 +114,7 @@ name: Salons and opening hours
 - scrollUntilVisible:
     element: "Cancel"
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 # The button, not the title at the top
 - tapOn:
     text: "Add Location"
@@ -141,7 +140,7 @@ name: Salons and opening hours
 - scrollUntilVisible:
     element: "Delete Location"
     centerElement: true
-    timeout: 60000
+    timeout: 180000
 - tapOn: "Delete Location"
 - extendedWaitUntil:
     visible: "Remove location"

@@ -1,0 +1,21 @@
+# Waits for LOOK_FOR to show up. Once, on a busy Mac, a question opened 16
+# seconds after the tap that asked for it. If it's late again, this saves what
+# the app and the Mac were doing in the meantime.
+appId: com.topone.admin
+---
+- extendedWaitUntil:
+    visible: ${LOOK_FOR}
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      notVisible: ${LOOK_FOR}
+    commands:
+      - runScript:
+          file: ask.js
+          env:
+            DO: record
+            WITH: '{"as": "late"}'
+      - extendedWaitUntil:
+          visible: ${LOOK_FOR}
+          timeout: 60000
