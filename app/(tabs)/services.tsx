@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, ScrollView, TouchableOpacity, Image, Text, Alert, ActivityIndicator, Modal, FlatList, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, ScrollView, TouchableOpacity, Image, Text, Alert, ActivityIndicator, Modal, FlatList, TextInput, KeyboardAvoidingView, Platform, LayoutChangeEvent } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { supabase } from '../../lib/supabase';
 import CategorySelector from '../../components/CategorySelector';
@@ -57,6 +57,9 @@ const Services = () => {
   const [role, setRole] = useState('');
   const [duration, setDuration] = useState('');
   const [showAddForm, setShowAddForm] = useState(false);
+  const pageRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  // How far down the page the Add New Service form starts, once it's open
+  const addFormTop = useRef<number | null>(null);
 
   // Edit state
   const [editModal, setEditModal] = useState(false);
@@ -167,6 +170,26 @@ const Services = () => {
   const handleDetails = (group: any) => {
     setSelectedService(group);
     setShowRolesModal(true);
+  };
+
+  // The form opens under its button, which is often at the bottom of the screen,
+  // so the page moves to the form. Without that, the tap seemed to do nothing.
+  const openAddForm = () => {
+    if (showAddForm && addFormTop.current !== null) {
+      pageRef.current?.scrollTo({ y: addFormTop.current, animated: true });
+      return;
+    }
+    addFormTop.current = null;
+    setShowAddForm(true);
+  };
+
+  // Moves the page only as the form opens: its place changes again later, when a
+  // service is added above it.
+  const handleAddFormLayout = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
+    if (addFormTop.current === null) {
+      pageRef.current?.scrollTo({ y: layout.y, animated: true });
+    }
+    addFormTop.current = layout.y;
   };
 
   const handleAddService = () => {
@@ -427,6 +450,7 @@ const Services = () => {
           the page, and an iPhone scrolls it to the box being typed in. */}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? undefined : 'height'}>
       <ScrollView
+        ref={pageRef}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 40 }}
         keyboardShouldPersistTaps="handled"
@@ -527,7 +551,7 @@ const Services = () => {
 
             {/* Add Service Button */}
             <TouchableOpacity
-              onPress={() => setShowAddForm(true)}
+              onPress={openAddForm}
               className="mx-4 mt-6 bg-ink rounded-xl py-4 flex-row items-center justify-center"
             >
               <Image source={icons.plus} className="w-5 h-5 mr-2" tintColor="#F4F1EC" resizeMode="contain" />
@@ -538,6 +562,7 @@ const Services = () => {
 
         {/* Add Service Form */}
         {showAddForm && (
+          <View onLayout={handleAddFormLayout}>
           <AddServiceForm
             mainCategory={mainCategory}
             setMainCategory={setMainCategory}
@@ -557,6 +582,7 @@ const Services = () => {
             adding={saving}
             setShowAddForm={setShowAddForm}
           />
+          </View>
         )}
 
         {/* Roles Modal */}

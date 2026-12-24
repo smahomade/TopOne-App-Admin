@@ -53,7 +53,7 @@ const Home = () => {
   const [logoModalVisible, setLogoModalVisible] = useState(false);
   const { top: topInset } = useSafeAreaInsets();
 
-  const [userName, setUserName] = useState('Guest');
+  const [userName, setUserName] = useState<string | null>(null);
   const [banners, setBanners] = useState<Banner[]>([]);
   const [loadingBanners, setLoadingBanners] = useState(true);
   const [bannersFailed, setBannersFailed] = useState(false);
@@ -97,7 +97,7 @@ const Home = () => {
       if (session?.user) {
         fetchUserName(session.user.id);
       } else {
-        setUserName('Guest');
+        setUserName(null);
       }
     });
 
@@ -513,8 +513,8 @@ const Home = () => {
           <View className="px-4 pt-6 pb-4">
             <View className="flex-row justify-between items-center mb-5">
               <View>
-                <Text className="text-muted font-pregular text-sm">Welcome back,</Text>
-                <Text className="text-ink font-display text-[28px]">{userName}</Text>
+                <Text className="text-muted font-pregular text-sm">{userName ? 'Welcome back,' : 'Welcome to'}</Text>
+                <Text className="text-ink font-display text-[28px]">{userName ?? 'TopOne'}</Text>
               </View>
 
               {/* Tapping the logo opens a pop-up to change it in both apps. */}
