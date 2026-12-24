@@ -1,5 +1,5 @@
 import { View, Text, ScrollView, Image, AppState, Alert, KeyboardAvoidingView, Platform } from 'react-native'
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { images } from '../../constants'
 import FormField from '../../components/FormField'
@@ -9,6 +9,7 @@ import { router } from 'expo-router'
 import { supabase } from '../../lib/supabase'
 import { getErrorText } from '../../lib/errors'
 import { getStaffCode } from '../../lib/staff'
+import { useBoxInView } from '../../lib/useBoxInView'
 import SalonLogo from '../../components/SalonLogo';
 
 
@@ -20,6 +21,8 @@ const SignIn = () => {
   })
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const pageRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const keepBoxInView = useBoxInView(pageRef);
 
   useEffect(() => {
     const handleAppStateChange = (nextAppState: string) => {
@@ -90,6 +93,8 @@ const SignIn = () => {
           iPhone scrolls to the box being typed in. */}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? undefined : 'height'}>
       <ScrollView
+        ref={pageRef}
+        onLayout={keepBoxInView}
         contentContainerStyle={{ flexGrow: 1 }}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets

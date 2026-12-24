@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, type ComponentRef } from 'react';
 import { supabase } from '../lib/supabase';
 import { View, Alert, ScrollView, Text, TouchableOpacity, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native';
 import { Session } from '@supabase/supabase-js';
@@ -8,6 +8,7 @@ import LoadProblem from '../components/LoadProblem';
 import PhoneField, { isFullPhoneNumber } from '../components/PhoneField';
 import PrivacyLink from '../components/PrivacyLink';
 import { getErrorText } from '../lib/errors';
+import { useBoxInView } from '../lib/useBoxInView';
 import { useRetryOnReturn } from '../lib/useRetryOnReturn';
 
 export default function Account({ session }: { session: Session }) {
@@ -23,6 +24,8 @@ export default function Account({ session }: { session: Session }) {
   // alongside a name change without being rejected.
   const [savedPhoneNumber, setSavedPhoneNumber] = useState('');
   const [showPhoneError, setShowPhoneError] = useState(false);
+  const pageRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const keepBoxInView = useBoxInView(pageRef);
 
   // By the person, not the session: that's renewed every hour, and loading
   // again would undo what's being typed.
@@ -105,6 +108,8 @@ export default function Account({ session }: { session: Session }) {
     behavior={Platform.OS === 'ios' ? undefined : 'height'}
   >
     <ScrollView
+      ref={pageRef}
+      onLayout={keepBoxInView}
       contentContainerStyle={{ flexGrow: 1 }}
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets
