@@ -53,13 +53,8 @@ const ChangeLogoModal = ({ visible, onClose }: { visible: boolean; onClose: () =
     setError(null);
 
     try {
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-
-      if (!permission.granted) {
-        setError('Allow access to your photos to choose a logo.');
-        return;
-      }
-
+      // No need to ask for access to all their photos: the phone's own picker
+      // only hands over the one that's chosen.
       // No cropping and full quality, so a PNG keeps its see-through background.
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
