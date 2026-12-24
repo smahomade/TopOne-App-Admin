@@ -1,0 +1,110 @@
+# A new logo and back to the original, then Profile and signing out.
+appId: com.topone.admin
+name: The logo, Profile and signing out
+---
+- runFlow: ../steps/start-signed-in.yaml
+- tapOn: "Change the logo"
+- extendedWaitUntil:
+    visible: "Choose image"
+    timeout: 10000
+- takeScreenshot: 7-01-logo
+- tapOn: "Choose image"
+- extendedWaitUntil:
+    visible: "Allow Full Access|Photo, .*|.*, Photo, .*"
+    timeout: 20000
+    optional: true
+- tapOn:
+    text: "Allow Full Access"
+    optional: true
+- takeScreenshot: 7-02-photos
+- tapOn:
+    text: "Photo, .*|.*, Photo, .*"
+    index: 0
+    optional: true
+- extendedWaitUntil:
+    visible: "New logo .*"
+    timeout: 10000
+    optional: true
+- runFlow:
+    when:
+      notVisible: "New logo .*"
+    commands:
+      - tapOn:
+          point: "17%,45%"
+- extendedWaitUntil:
+    visible: "New logo .*"
+    timeout: 20000
+- scrollUntilVisible:
+    element: "Save new logo"
+    centerElement: true
+- takeScreenshot: 7-03-new-logo
+- tapOn: "Save new logo"
+- extendedWaitUntil:
+    notVisible: "Change logo"
+    timeout: 30000
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "app_settings", "count": 1, "photo": "value"}'
+- takeScreenshot: 7-04-logo-changed
+- tapOn: "Change the logo"
+- scrollUntilVisible:
+    element: "Go back to the original TopOne logo"
+    centerElement: true
+- tapOn: "Go back to the original TopOne logo"
+- extendedWaitUntil:
+    notVisible: "Change logo"
+    timeout: 20000
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "app_settings", "count": 0}'
+
+- tapOn: "Profile(, tab.*)?"
+- extendedWaitUntil:
+    visible: "mia@example.com"
+    timeout: 20000
+- takeScreenshot: 7-05-profile
+- tapOn: "Enter your last name"
+- eraseText: 20
+# A name the phone's autocorrect would change
+- inputText: "Hillson"
+- pressKey: Enter
+- tapOn: "Enter your first name"
+- eraseText: 20
+- pressKey: Enter
+- scrollUntilVisible:
+    element: "Update Profile"
+    centerElement: true
+- tapOn: "Update Profile"
+- extendedWaitUntil:
+    visible: "First name needed"
+    timeout: 10000
+- tapOn: "OK"
+- tapOn: "Enter your first name"
+- inputText: "Mia"
+- pressKey: Enter
+- scrollUntilVisible:
+    element: "Update Profile"
+    centerElement: true
+- tapOn: "Update Profile"
+- extendedWaitUntil:
+    visible: "Profile saved"
+    timeout: 15000
+- takeScreenshot: 7-06-saved
+- tapOn: "OK"
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "profiles", "of": "mia@example.com", "count": 1, "where": {"first_name": "Mia", "last_name": "Hillson", "admin_code": 1234}}'
+- scrollUntilVisible:
+    element: "Sign Out"
+    centerElement: true
+- tapOn: "Sign Out"
+- extendedWaitUntil:
+    visible: "LOG IN HERE"
+    timeout: 20000
+- takeScreenshot: 7-07-signed-out

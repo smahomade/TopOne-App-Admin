@@ -1,0 +1,154 @@
+# A salon's opening hours, and adding and deleting a salon.
+appId: com.topone.admin
+name: Salons and opening hours
+---
+- runFlow: ../steps/start-signed-in.yaml
+- tapOn: "Richmond"
+- extendedWaitUntil:
+    visible: "Manage Locations"
+    timeout: 10000
+- takeScreenshot: 5-01-choose
+- tapOn: "Manage Locations"
+- extendedWaitUntil:
+    visible: ".*1 Example Street.*"
+    timeout: 20000
+- takeScreenshot: 5-02-salons
+
+- tapOn: ".*1 Example Street.*"
+- extendedWaitUntil:
+    visible: "Edit Location"
+    timeout: 15000
+- takeScreenshot: 5-03-edit
+- scrollUntilVisible:
+    element: "Tuesday"
+    centerElement: true
+# Monday's opening time
+- tapOn:
+    text: "09:30"
+    index: 0
+- eraseText: 6
+- inputText: "25:00"
+- takeScreenshot: 5-04-impossible-time
+- pressKey: Enter
+- scrollUntilVisible:
+    element: "Save Changes"
+    centerElement: true
+- tapOn: "Save Changes"
+- extendedWaitUntil:
+    visible: "Check Monday's hours"
+    timeout: 10000
+- tapOn: "OK"
+- scrollUntilVisible:
+    element: "25:00"
+    direction: UP
+    centerElement: true
+- tapOn: "25:00"
+- eraseText: 6
+- inputText: "9.15"
+- pressKey: Enter
+- scrollUntilVisible:
+    element: "Save Changes"
+    centerElement: true
+- tapOn: "Save Changes"
+- extendedWaitUntil:
+    notVisible: "Edit Location"
+    timeout: 20000
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "opening_times", "count": 1, "where": {"day_of_week": 0, "open_time": "09:15*", "close_time": "18:00*", "is_closed": false}}'
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "opening_times", "count": 1, "where": {"day_of_week": 6, "is_closed": true}}'
+
+# A salon with services stays
+- tapOn: ".*1 Example Street.*"
+- extendedWaitUntil:
+    visible: "Edit Location"
+    timeout: 15000
+- scrollUntilVisible:
+    element: "Delete Location"
+    centerElement: true
+- tapOn: "Delete Location"
+- extendedWaitUntil:
+    visible: "Remove location"
+    timeout: 10000
+- tapOn: "Delete"
+- extendedWaitUntil:
+    visible: "It still has services or offers.*"
+    timeout: 15000
+- takeScreenshot: 5-05-in-use
+- tapOn: "OK"
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible: "Edit Location"
+    timeout: 10000
+
+# Its spoken name starts with the plus sign
+- tapOn: ".*Add New Location"
+- extendedWaitUntil:
+    visible: "Tap to upload image"
+    timeout: 10000
+- tapOn: "Tap to upload image"
+- runFlow:
+    file: ../steps/pick-photo.yaml
+    env:
+      PICTURE: 5-06-photos
+- extendedWaitUntil:
+    visible: "Tap to change"
+    timeout: 20000
+- tapOn: "Location name"
+- inputText: "Test salon"
+- pressKey: Enter
+- tapOn: "Address line 1"
+- inputText: "2 Example Street"
+- pressKey: Enter
+- takeScreenshot: 5-07-new-salon
+- scrollUntilVisible:
+    element: "Cancel"
+    centerElement: true
+# The button, not the title at the top
+- tapOn:
+    text: "Add Location"
+    below: "Sunday"
+- extendedWaitUntil:
+    visible: ".*Test salon.*"
+    timeout: 30000
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "locations", "count": 1, "where": {"name": "Test salon", "address_line_1": "2 Example Street"}, "photo": "image_url"}'
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "opening_times", "count": 14}'
+- takeScreenshot: 5-08-added
+- tapOn: ".*Test salon.*"
+- extendedWaitUntil:
+    visible: "Edit Location"
+    timeout: 15000
+- scrollUntilVisible:
+    element: "Delete Location"
+    centerElement: true
+- tapOn: "Delete Location"
+- extendedWaitUntil:
+    visible: "Remove location"
+    timeout: 10000
+- tapOn: "Delete"
+- extendedWaitUntil:
+    notVisible: ".*Test salon.*"
+    timeout: 20000
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "locations", "count": 0, "where": {"name": "Test salon"}}'
+- tapOn: "Back"
+- extendedWaitUntil:
+    visible: "What's on"
+    timeout: 15000

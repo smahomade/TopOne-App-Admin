@@ -1,0 +1,123 @@
+# A message that comes while the app is in the background shows on the way back.
+# With no internet every page says so, and comes back when the internet does.
+appId: com.topone.admin
+name: In the background, and with no internet
+---
+- runFlow: ../steps/start-signed-in.yaml
+- tapOn: "Messages(, tab.*)?"
+- extendedWaitUntil:
+    visible: ".*Ben Okafor.*"
+    timeout: 30000
+- tapOn: ".*Ben Okafor.*"
+- extendedWaitUntil:
+    visible: "Practice line 16"
+    timeout: 15000
+- pressKey: Home
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: cut-live
+      WITH: "{}"
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: mode
+      WITH: '{"noLive": true}'
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: customer-says
+      WITH: '{"from": "ben@example.com", "text": "Sent while you were away"}'
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "messages", "of": "ben@example.com", "count": 1, "settle": 3000, "where": {"content": "Sent while*", "is_read": false}}'
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: "Sent while you were away"
+    timeout: 20000
+- takeScreenshot: 2-01-back-in-the-app
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "messages", "of": "ben@example.com", "count": 1, "where": {"content": "Sent while*", "is_read": true}}'
+
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: mode
+      WITH: '{"down": true}'
+- launchApp
+# Still signed in, so the button leads to Home. It's off for a moment, while the
+# app tries to check the staff code.
+- extendedWaitUntil:
+    visible:
+      text: "LOG IN HERE"
+      enabled: true
+    timeout: 90000
+- tapOn: "LOG IN HERE"
+- extendedWaitUntil:
+    visible: "Your banners couldn't be loaded"
+    timeout: 60000
+- takeScreenshot: 2-02-home
+- tapOn: "Services(, tab.*)?"
+- extendedWaitUntil:
+    visible: "Your services couldn't be loaded"
+    timeout: 60000
+- takeScreenshot: 2-03-services
+- tapOn: "Collections(, tab.*)?"
+- extendedWaitUntil:
+    visible: "Your collections couldn't be loaded"
+    timeout: 60000
+- takeScreenshot: 2-04-collections
+- tapOn: "Messages(, tab.*)?"
+- extendedWaitUntil:
+    visible: "Your messages couldn't be loaded"
+    timeout: 60000
+- takeScreenshot: 2-05-messages
+- tapOn: "Profile(, tab.*)?"
+- extendedWaitUntil:
+    visible: "Your profile couldn't be loaded"
+    timeout: 60000
+- takeScreenshot: 2-06-profile
+
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: mode
+      WITH: "{}"
+- tapOn: "Try again"
+- extendedWaitUntil:
+    visible: "mia@example.com|Email, mia@example.com"
+    timeout: 30000
+- tapOn: "Messages(, tab.*)?"
+- tapOn:
+    text: "Try again"
+    optional: true
+- extendedWaitUntil:
+    visible: ".*Aisha Khan.*"
+    timeout: 30000
+- tapOn: "Collections(, tab.*)?"
+- tapOn:
+    text: "Try again"
+    optional: true
+- extendedWaitUntil:
+    visible: ".*Balayage.*"
+    timeout: 30000
+- tapOn: "Services(, tab.*)?"
+- tapOn:
+    text: "Try again"
+    optional: true
+- extendedWaitUntil:
+    visible: "Blow dry"
+    timeout: 30000
+- tapOn: "Home(, tab.*)?"
+- tapOn:
+    text: "Try again"
+    optional: true
+- extendedWaitUntil:
+    visible: ".*50% off highlights.*"
+    timeout: 30000

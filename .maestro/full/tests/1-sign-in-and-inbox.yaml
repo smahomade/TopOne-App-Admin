@@ -1,0 +1,131 @@
+# A wrong staff code is turned away. With the right one: reading and answering
+# customers, a message that arrives while the chat is open, and closing and
+# reopening a conversation.
+appId: com.topone.admin
+name: Signing in and answering customers
+---
+- runFlow: ../steps/start.yaml
+- takeScreenshot: 1-01-start
+- tapOn: "LOG IN HERE"
+- runFlow:
+    file: ../steps/type-sign-in.yaml
+    env:
+      EMAIL: mia@example.com
+      CODE: "9999"
+- extendedWaitUntil:
+    visible: "Access denied"
+    timeout: 30000
+- takeScreenshot: 1-02-wrong-code
+- tapOn: "OK"
+- runFlow:
+    file: ../steps/type-sign-in.yaml
+    env:
+      EMAIL: mia@example.com
+      CODE: "1234"
+- runFlow: ../steps/no-saved-password.yaml
+- extendedWaitUntil:
+    visible: "What's on"
+    timeout: 60000
+- takeScreenshot: 1-03-home
+
+- tapOn: "Messages(, tab.*)?"
+- extendedWaitUntil:
+    visible: ".*Aisha Khan.*"
+    timeout: 30000
+- takeScreenshot: 1-04-inbox
+- tapOn: ".*Aisha Khan.*"
+- extendedWaitUntil:
+    visible: "New Booking Request"
+    timeout: 15000
+- takeScreenshot: 1-05-booking-request
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "messages", "of": "aisha@example.com", "count": 0, "where": {"is_read": false, "sender_is_admin": false}}'
+
+# Answering, with the keyboard open the whole time
+- tapOn: "Type a message..."
+- inputText: "Tuesday at 2 is free"
+- takeScreenshot: 1-06-typing
+- tapOn: "Send message"
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "messages", "of": "aisha@example.com", "count": 1, "where": {"content": "Tuesday at 2 is free", "sender_is_admin": true}}'
+- assertVisible: "Tuesday at 2 is free"
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: customer-says
+      WITH: '{"from": "aisha@example.com", "text": "Perfect, thank you"}'
+- extendedWaitUntil:
+    visible: "Perfect, thank you"
+    timeout: 15000
+- takeScreenshot: 1-07-live-message
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "messages", "of": "aisha@example.com", "count": 1, "where": {"content": "Perfect, thank you", "is_read": true}}'
+
+# Half an answer stays with its own customer
+- tapOn: "Type a message..."
+- inputText: "One more thing"
+- tapOn: "Back"
+- extendedWaitUntil:
+    visible: ".*Ben Okafor.*"
+    timeout: 15000
+- tapOn: ".*Ben Okafor.*"
+- extendedWaitUntil:
+    visible: "Practice line 16"
+    timeout: 15000
+- assertNotVisible: "One more thing"
+- tapOn: "Type a message..."
+- inputText: "Hello Ben"
+# The newest message stays in view above the keyboard
+- assertVisible: "Practice line 16"
+- takeScreenshot: 1-08-long-chat
+- tapOn: "Send message"
+- extendedWaitUntil:
+    visible: "Hello Ben"
+    timeout: 15000
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "messages", "of": "ben@example.com", "count": 1, "where": {"content": "Hello Ben", "sender_is_admin": true}}'
+
+- tapOn: "Close"
+- extendedWaitUntil:
+    visible: "Confirm"
+    timeout: 10000
+- takeScreenshot: 1-09-close
+- tapOn: "Confirm"
+- extendedWaitUntil:
+    visible: "This conversation is closed"
+    timeout: 15000
+- takeScreenshot: 1-10-closed
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "conversation_metadata", "count": 0, "where": {"closed_at": null}}'
+- tapOn: "Reopen"
+- extendedWaitUntil:
+    visible: "Type a message..."
+    timeout: 15000
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "conversation_metadata", "count": 1, "where": {"closed_at": null}}'
+- tapOn: "Back"
+- extendedWaitUntil:
+    visible: ".*Aisha Khan.*"
+    timeout: 15000
+- tapOn: ".*Aisha Khan.*"
+- extendedWaitUntil:
+    visible: "One more thing"
+    timeout: 15000

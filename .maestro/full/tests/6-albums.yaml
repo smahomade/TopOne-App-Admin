@@ -1,0 +1,141 @@
+# Photo albums: a new one with a photo from the phone, changing and removing its
+# photo, and deleting an album. An iPhone is fussy about pop-ups on top of
+# pop-ups, and about two of them closing at once.
+appId: com.topone.admin
+name: Photo albums
+---
+- runFlow: ../steps/start-signed-in.yaml
+- tapOn: "Collections(, tab.*)?"
+- extendedWaitUntil:
+    visible: ".*Balayage.*"
+    timeout: 30000
+- takeScreenshot: 6-01-albums
+- tapOn: "Add a collection image"
+- extendedWaitUntil:
+    visible: "Tap to select image"
+    timeout: 10000
+- tapOn: "Tap to select image"
+- runFlow:
+    file: ../steps/pick-photo.yaml
+    env:
+      PICTURE: 6-02-photos
+- extendedWaitUntil:
+    visible: "Tap to change"
+    timeout: 20000
+- tapOn: "\\+ New"
+- tapOn: "Collection title"
+- inputText: "Bobs"
+- pressKey: Enter
+- tapOn: "Year \\(e.g. 2025\\)"
+- inputText: "2026"
+- scrollUntilVisible:
+    element: "Add to Collection"
+    centerElement: true
+- takeScreenshot: 6-03-new-album
+- tapOn: "Add to Collection"
+- extendedWaitUntil:
+    notVisible: "Add Collection Image"
+    timeout: 30000
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "collections", "count": 1, "where": {"title": "Bobs", "year": 2026}, "photo": "image_url"}'
+
+# Inside the album: another photo in its place, then away with it. It's the last
+# one, so the pop-up and the album close at the same moment.
+- scrollUntilVisible:
+    element: "Bobs.*"
+    centerElement: true
+- tapOn: "Bobs.*"
+- extendedWaitUntil:
+    visible: "Edit this image"
+    timeout: 15000
+- takeScreenshot: 6-04-album
+- tapOn: "Edit this image"
+- extendedWaitUntil:
+    visible: "Replace Image"
+    timeout: 10000
+- tapOn: "Choose from uploads"
+- extendedWaitUntil:
+    visible: "Picture 1"
+    timeout: 20000
+- takeScreenshot: 6-05-uploads
+- tapOn: "Picture 1"
+- extendedWaitUntil:
+    notVisible: "Picture 1"
+    timeout: 10000
+- tapOn: "Save Image"
+- extendedWaitUntil:
+    notVisible: "Replace Image"
+    timeout: 20000
+- tapOn: "Remove this image"
+- extendedWaitUntil:
+    visible: "Remove this image\\?"
+    timeout: 10000
+- takeScreenshot: 6-06-remove
+- tapOn: "Remove image"
+- extendedWaitUntil:
+    visible: "Add a collection image"
+    timeout: 20000
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "collections", "count": 0, "where": {"title": "Bobs"}}'
+
+# Text under a photo, then deleting a whole album
+- scrollUntilVisible:
+    element: "Edit Balayage"
+    direction: UP
+    centerElement: true
+- tapOn: "Edit Balayage"
+- extendedWaitUntil:
+    visible: "Edit Bundle"
+    timeout: 10000
+- tapOn: "Subtitle \\(optional\\)"
+- eraseText: 20
+- inputText: "Soft colour"
+- pressKey: Enter
+- scrollUntilVisible:
+    element: "Save Changes"
+    centerElement: true
+- tapOn: "Save Changes"
+- extendedWaitUntil:
+    notVisible: "Edit Bundle"
+    timeout: 20000
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "collections", "count": 3, "where": {"title": "Balayage", "subtitle": "Soft colour"}}'
+- tapOn: "Edit Balayage"
+- extendedWaitUntil:
+    visible: "Edit Bundle"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Delete Bundle"
+    centerElement: true
+- tapOn: "Delete Bundle"
+- extendedWaitUntil:
+    visible: "Delete this bundle\\?"
+    timeout: 10000
+- takeScreenshot: 6-07-delete-album
+- tapOn: "Delete bundle"
+- extendedWaitUntil:
+    notVisible: ".*Balayage.*"
+    timeout: 20000
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "collections", "count": 0, "where": {"title": "Balayage"}}'
+# Nothing is left covering the page
+- extendedWaitUntil:
+    visible: "Add a collection image"
+    timeout: 10000
+- tapOn: "Home(, tab.*)?"
+- extendedWaitUntil:
+    visible: "What's on"
+    timeout: 15000
+- takeScreenshot: 6-08-home

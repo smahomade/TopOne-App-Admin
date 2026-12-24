@@ -1,0 +1,160 @@
+# Adding an offer with a photo from the phone, a discount, the service it covers
+# and a last day. Then changing it, with a pop-up on top of a pop-up, and
+# deleting it.
+appId: com.topone.admin
+name: Adding, changing and deleting an offer
+---
+- runFlow: ../steps/start-signed-in.yaml
+- extendedWaitUntil:
+    visible: ".*50% off highlights.*"
+    timeout: 30000
+# Its spoken name starts with the plus sign
+- tapOn: ".*Add New Banner"
+- extendedWaitUntil:
+    visible: "Add Banner"
+    timeout: 10000
+- takeScreenshot: 4-01-add
+- scrollUntilVisible:
+    element: "Upload Banner"
+    centerElement: true
+- tapOn: "Upload Banner"
+- extendedWaitUntil:
+    visible: "Image required"
+    timeout: 10000
+- tapOn: "OK"
+- scrollUntilVisible:
+    element: "Tap to upload image"
+    direction: UP
+    centerElement: true
+- tapOn: "Tap to upload image"
+- runFlow:
+    file: ../steps/pick-photo.yaml
+    env:
+      PICTURE: 4-02-photos
+- extendedWaitUntil:
+    visible: "Tap to change"
+    timeout: 20000
+- tapOn: "Banner title"
+- inputText: "Test offer"
+- pressKey: Enter
+- tapOn: "Short description.*"
+- inputText: "Made up"
+- pressKey: Enter
+- scrollUntilVisible:
+    element: "Discount in percent"
+    centerElement: true
+- tapOn: "Discount in percent"
+- inputText: "20"
+- takeScreenshot: 4-03-discount
+- scrollUntilVisible:
+    element: "\\+ Choose services"
+    centerElement: true
+- tapOn: "\\+ Choose services"
+- extendedWaitUntil:
+    visible: "Which services\\?"
+    timeout: 10000
+- tapOn: "Colour"
+- tapOn: "Service: Every service"
+- tapOn: "Half head highlights"
+- assertVisible: "Covers 1 service"
+- takeScreenshot: 4-04-which-services
+- tapOn: "Add to the offer"
+- extendedWaitUntil:
+    visible: "Remove Colour.*Half head highlights"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Last day: none"
+    centerElement: true
+# The switch, not the words next to it
+- tapOn:
+    text: "New clients only"
+    index: 1
+- tapOn: "Last day: none"
+- scrollUntilVisible:
+    element: "Month after"
+    centerElement: true
+- tapOn: "Month after"
+- tapOn: "[A-Z][a-z]+,? 15 .*"
+- extendedWaitUntil:
+    visible: "Last day: .* 15 .*"
+    timeout: 10000
+- takeScreenshot: 4-05-filled-in
+- scrollUntilVisible:
+    element: "Upload Banner"
+    centerElement: true
+- tapOn: "Upload Banner"
+- extendedWaitUntil:
+    notVisible: "Add Banner"
+    timeout: 30000
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "banners", "count": 1, "where": {"title": "Test offer", "description": "Made up", "discount_percent": 20, "new_clients_only": true, "ends_on": "*-15"}, "photo": "image_url"}'
+- scrollUntilVisible:
+    element: ".*Test offer.*"
+    centerElement: true
+- takeScreenshot: 4-06-on-home
+
+- tapOn: ".*Test offer.*"
+- extendedWaitUntil:
+    visible: "Edit Banner"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Choose from uploads"
+    direction: UP
+    centerElement: true
+- tapOn: "Choose from uploads"
+- extendedWaitUntil:
+    visible: "Picture 2"
+    timeout: 20000
+- takeScreenshot: 4-07-uploads
+- tapOn: "Picture 2"
+- extendedWaitUntil:
+    notVisible: "Picture 2"
+    timeout: 10000
+- tapOn: "Banner title"
+- eraseText: 20
+- inputText: "Changed offer"
+- pressKey: Enter
+- scrollUntilVisible:
+    element: "Save Changes"
+    centerElement: true
+- tapOn: "Save Changes"
+- extendedWaitUntil:
+    notVisible: "Edit Banner"
+    timeout: 20000
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "banners", "count": 1, "where": {"title": "Changed offer", "discount_percent": 20, "new_clients_only": true}}'
+- scrollUntilVisible:
+    element: ".*Changed offer.*"
+    centerElement: true
+- tapOn: ".*Changed offer.*"
+- extendedWaitUntil:
+    visible: "Edit Banner"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Delete Banner"
+    centerElement: true
+- tapOn: "Delete Banner"
+- extendedWaitUntil:
+    visible: "Remove banner"
+    timeout: 10000
+- takeScreenshot: 4-08-delete
+- tapOn: "Delete"
+- extendedWaitUntil:
+    notVisible: "Edit Banner"
+    timeout: 20000
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "banners", "count": 0, "where": {"title": "Changed offer"}}'
+# The page behind still works
+- tapOn: "Services(, tab.*)?"
+- extendedWaitUntil:
+    visible: "Blow dry"
+    timeout: 20000

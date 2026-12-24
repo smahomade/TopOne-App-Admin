@@ -1,0 +1,16 @@
+# A newly installed app on its start screen, and the pretend salon put back to
+# how it began.
+appId: com.topone.admin
+---
+- runScript:
+    file: ask.js
+    env:
+      DO: reset
+      WITH: "{}"
+- launchApp:
+    clearState: true
+    permissions:
+      photos: allow
+- extendedWaitUntil:
+    visible: "LOG IN HERE"
+    timeout: 120000

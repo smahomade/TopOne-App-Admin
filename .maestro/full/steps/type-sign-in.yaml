@@ -1,0 +1,23 @@
+# On the sign-in page: signs in as EMAIL with the staff code CODE. Everyone in
+# the pretend salon has the same password.
+appId: com.topone.admin
+---
+- extendedWaitUntil:
+    visible: "Enter your auth code"
+    timeout: 30000
+- tapOn: "Enter your auth code"
+- eraseText: 6
+- inputText: ${CODE}
+- pressKey: Enter
+- tapOn: "email@address.com"
+- eraseText: 30
+- inputText: ${EMAIL}
+- pressKey: Enter
+# The box, not the title above it
+- tapOn:
+    text: "Password"
+    index: 1
+- eraseText: 20
+- inputText: "Practice1!"
+- pressKey: Enter
+- tapOn: "Sign In"

@@ -1,0 +1,14 @@
+# A newly installed app, signed in as Mia, on Home.
+appId: com.topone.admin
+---
+- runFlow: start.yaml
+- tapOn: "LOG IN HERE"
+- runFlow:
+    file: type-sign-in.yaml
+    env:
+      EMAIL: mia@example.com
+      CODE: "1234"
+- runFlow: no-saved-password.yaml
+- extendedWaitUntil:
+    visible: "What's on"
+    timeout: 60000

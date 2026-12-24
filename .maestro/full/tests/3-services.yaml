@@ -1,0 +1,144 @@
+# Changing a price, a price the app can't take, and adding and deleting a
+# service. Twice, two pop-ups on top of each other close together: an iPhone can
+# leave the lower one behind, invisible and in the way of every tap. So each time
+# the test goes on by tapping something on the page.
+appId: com.topone.admin
+name: Services and prices
+---
+- runFlow: ../steps/start-signed-in.yaml
+- tapOn: "Services(, tab.*)?"
+- extendedWaitUntil:
+    visible: "Blow dry"
+    timeout: 30000
+- takeScreenshot: 3-01-services
+- tapOn:
+    text: "Details"
+    below: "Blow dry"
+- extendedWaitUntil:
+    visible: "\\+ Add Option"
+    timeout: 10000
+- takeScreenshot: 3-02-details
+- tapOn: "Edit Stylist"
+- extendedWaitUntil:
+    visible: "Edit Service"
+    timeout: 10000
+- tapOn: "Price"
+- eraseText: 5
+- inputText: "38.50"
+- takeScreenshot: 3-03-odd-price
+- scrollUntilVisible:
+    element: "Save Changes"
+    centerElement: true
+- tapOn: "Save Changes"
+- extendedWaitUntil:
+    visible: "Check the price"
+    timeout: 10000
+- takeScreenshot: 3-04-odd-price-refused
+- tapOn: "OK"
+- tapOn: "Price"
+- eraseText: 6
+- inputText: "38"
+- scrollUntilVisible:
+    element: "Save Changes"
+    centerElement: true
+- tapOn: "Save Changes"
+- extendedWaitUntil:
+    notVisible: "Edit Service"
+    timeout: 15000
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "services", "count": 1, "where": {"service": "Blow dry", "role": "Stylist", "price": 38}}'
+# The options sheet underneath goes too
+- extendedWaitUntil:
+    notVisible: "\\+ Add Option"
+    timeout: 10000
+- takeScreenshot: 3-05-saved
+
+- scrollUntilVisible:
+    element: "Add New Service"
+    centerElement: true
+- tapOn: "Add New Service"
+- extendedWaitUntil:
+    visible: "Main Category"
+    timeout: 10000
+# The form opens under the button, further down the page
+- scrollUntilVisible:
+    element: "Service name"
+    centerElement: true
+- tapOn: "Service name"
+- inputText: "Fringe trim"
+- pressKey: Enter
+- tapOn: "Duration in minutes.*"
+- inputText: "15"
+- scrollUntilVisible:
+    element: "Role \\(e.g. Senior Stylist\\)"
+    centerElement: true
+- tapOn: "Price .*, or empty .*"
+- inputText: "12"
+- tapOn: "Role \\(e.g. Senior Stylist\\)"
+- inputText: "Stylist"
+- pressKey: Enter
+- takeScreenshot: 3-06-new-service
+- scrollUntilVisible:
+    element: "Submit Service"
+    centerElement: true
+- tapOn: "Submit Service"
+- extendedWaitUntil:
+    visible: "Service added."
+    timeout: 15000
+- tapOn: "OK"
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "services", "count": 1, "where": {"service": "Fringe trim", "role": "Stylist", "price": 12, "duration": 15}}'
+- scrollUntilVisible:
+    element: "Fringe trim"
+    centerElement: true
+- takeScreenshot: 3-07-added
+
+# Its only price, so the options sheet closes along with the question
+- tapOn:
+    text: "Details"
+    below: "Fringe trim"
+- extendedWaitUntil:
+    visible: "\\+ Add Option"
+    timeout: 10000
+- tapOn: "Delete Stylist"
+- extendedWaitUntil:
+    visible: "Delete this price\\?"
+    timeout: 10000
+- takeScreenshot: 3-08-only-price
+- tapOn: "Delete price"
+- extendedWaitUntil:
+    notVisible: "\\+ Add Option|Delete this price\\?|Fringe trim"
+    timeout: 15000
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "services", "count": 0, "where": {"service": "Fringe trim"}}'
+
+# A whole service, from the list
+- scrollUntilVisible:
+    element: "Blow dry"
+    direction: UP
+    centerElement: true
+- tapOn:
+    text: "Delete"
+    below: "Blow dry"
+- extendedWaitUntil:
+    visible: "Delete this service\\?"
+    timeout: 10000
+- takeScreenshot: 3-09-delete
+- tapOn: "Delete service"
+- extendedWaitUntil:
+    notVisible: "Blow dry"
+    timeout: 15000
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "services", "count": 0, "where": {"service": "Blow dry"}}'
