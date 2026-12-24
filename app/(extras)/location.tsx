@@ -19,6 +19,7 @@ import { supabase } from '../../lib/supabase';
 import { getErrorText } from '../../lib/errors';
 import { readPhoto } from '../../lib/photo';
 import { useRetryOnReturn } from '../../lib/useRetryOnReturn';
+import { useSheetBottom } from '../../lib/useSheetBottom';
 import * as ImagePicker from 'expo-image-picker';
 import LoadProblem from '../../components/LoadProblem';
 import SalonLogo from '../../components/SalonLogo';
@@ -90,6 +91,7 @@ const STORAGE_BUCKET = 'images';
 
 const Location = () => {
   const insets = useSafeAreaInsets();
+  const sheetBottom = useSheetBottom();
   const router = useRouter();
   const [locations, setLocations] = useState<LocationItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -499,7 +501,7 @@ const Location = () => {
   const bucketPickerModal = (
     <Modal visible={bucketModal} transparent animationType="slide" onRequestClose={() => setBucketModal(false)}>
       <View className="flex-1 justify-end" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
-        <View className="bg-card rounded-t-2xl px-5 pt-5 pb-8" style={{ maxHeight: '75%' }}>
+        <View className="bg-card rounded-t-2xl px-5 pt-5" style={{ maxHeight: '75%', paddingBottom: sheetBottom }}>
           <View className="w-10 h-1 bg-field rounded-full self-center mb-5" />
           <Text className="text-ink font-psemibold text-xl mb-4">Choose from uploads</Text>
 
@@ -615,7 +617,7 @@ const Location = () => {
             <ScrollView
               className="px-5"
               showsVerticalScrollIndicator={false}
-              contentContainerStyle={{ paddingBottom: 36 }}
+              contentContainerStyle={{ paddingBottom: sheetBottom }}
               keyboardShouldPersistTaps="handled"
               automaticallyAdjustKeyboardInsets
             >
@@ -690,6 +692,7 @@ const Location = () => {
                 placeholder="Phone"
                 placeholderTextColor="#8A8178"
                 keyboardType="phone-pad"
+                returnKeyType="done"
                 className="bg-field text-ink font-pregular rounded-xl px-4 py-3 mb-3"
               />
               <TextInput
@@ -736,7 +739,7 @@ const Location = () => {
             <ScrollView
               className="px-5"
               showsVerticalScrollIndicator={false}
-              contentContainerStyle={{ paddingBottom: 36 }}
+              contentContainerStyle={{ paddingBottom: sheetBottom }}
               keyboardShouldPersistTaps="handled"
               automaticallyAdjustKeyboardInsets
             >
@@ -812,6 +815,7 @@ const Location = () => {
                 placeholder="Phone"
                 placeholderTextColor="#8A8178"
                 keyboardType="phone-pad"
+                returnKeyType="done"
                 className="bg-field text-ink font-pregular rounded-xl px-4 py-3 mb-3"
               />
               <TextInput

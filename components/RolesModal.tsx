@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, View, Text, Modal, TouchableOpacity, ScrollView, TextInput } from 'react-native';
+import { useSheetBottom } from '../lib/useSheetBottom';
 
 type RoleItem = { id: string | null; role: string; price: number | null; };
 type ServiceGroup = { service: string; mainCategory: string; serviceCategory?: string | null; duration?: number; sortOrder?: number | null; roles: RoleItem[]; };
@@ -28,6 +29,7 @@ const RolesModal = ({
   const [showAddForm, setShowAddForm] = useState(false);
   const [newRole, setNewRole] = useState('');
   const [newPrice, setNewPrice] = useState('');
+  const sheetBottom = useSheetBottom();
 
   const submitAdd = async () => {
     // An empty price is fine: customers see "Price on consultation".
@@ -50,7 +52,7 @@ const RolesModal = ({
         style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.6)' }}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        <View className="bg-card rounded-t-2xl px-5 pt-5 pb-8" style={{ maxHeight: '96%' }}>
+        <View className="bg-card rounded-t-2xl px-5 pt-5" style={{ maxHeight: '96%', paddingBottom: sheetBottom }}>
           {/* Handle bar */}
           <View className="w-10 h-1 bg-field rounded-full self-center mb-5" />
 
@@ -127,6 +129,7 @@ const RolesModal = ({
                 placeholder="Price (£), or empty for consultation"
                 placeholderTextColor="#8A8178"
                 keyboardType="numeric"
+                returnKeyType="done"
                 className="bg-card text-ink font-pregular rounded-xl px-4 py-3 mb-3"
               />
               <TouchableOpacity

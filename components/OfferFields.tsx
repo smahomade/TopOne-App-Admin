@@ -81,6 +81,7 @@ const OfferFields = ({
           placeholder="For example 20"
           placeholderTextColor="#8A8178"
           keyboardType="number-pad"
+          returnKeyType="done"
           maxLength={4}
           accessibilityLabel="Discount in percent"
           className="flex-1 text-ink font-pregular py-3"
