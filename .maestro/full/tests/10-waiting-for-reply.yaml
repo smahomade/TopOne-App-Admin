@@ -1,0 +1,83 @@
+# Home lists the customers still waiting for an answer. Tapping one opens their
+# chat, and they leave the list once somebody has answered.
+appId: com.topone.admin
+name: Waiting for your reply
+---
+- runFlow: ../steps/start-signed-in.yaml
+- extendedWaitUntil:
+    visible: "Aisha Khan, Wants Tue 29 Dec, morning, 1 unread"
+    timeout: 30000
+- takeScreenshot: 10-01-one-waiting
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: customer-says
+      WITH: '{"from": "ben@example.com", "text": "Could I come at 4 instead?"}'
+- extendedWaitUntil:
+    visible: "Ben Okafor, Could I come at 4 instead.*"
+    timeout: 20000
+- takeScreenshot: 10-02-by-itself
+
+# It opens that customer's chat, also when another one was left open
+- tapOn: "Aisha Khan, Wants.*"
+- extendedWaitUntil:
+    visible: "New Booking Request"
+    timeout: 15000
+- tapOn: "Home(, tab.*)?"
+- extendedWaitUntil:
+    visible: "Ben Okafor, Could I come at 4 instead.*"
+    timeout: 15000
+- tapOn: "Ben Okafor, Could I come at 4 instead.*"
+- extendedWaitUntil:
+    visible: "Practice line 16"
+    timeout: 15000
+- assertNotVisible: "New Booking Request"
+- takeScreenshot: 10-03-chat
+
+# A message leaves the list when it's opened; a request stays until it's answered
+- tapOn: "Home(, tab.*)?"
+- extendedWaitUntil:
+    notVisible: "Ben Okafor.*"
+    timeout: 15000
+- assertVisible: "Aisha Khan, Wants Tue 29 Dec, morning"
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: customer-says
+      WITH: '{"from": "ben@example.com", "text": "Never mind, 2 is fine"}'
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: customer-says
+      WITH: '{"from": "cara@example.com", "text": "Do you do bridal hair?"}'
+- extendedWaitUntil:
+    visible: "See all \\(3\\)"
+    timeout: 20000
+- takeScreenshot: 10-04-see-all
+- tapOn: "See all \\(3\\)"
+- extendedWaitUntil:
+    visible: "5 conversations"
+    timeout: 15000
+- takeScreenshot: 10-05-list
+- tapOn: ".*Aisha Khan.*"
+- extendedWaitUntil:
+    visible: "New Booking Request"
+    timeout: 15000
+- tapOn: "Type a message..."
+- inputText: "Tuesday at 10 is free"
+- tapOn: "Send message"
+- extendedWaitUntil:
+    visible: "Tuesday at 10 is free"
+    timeout: 15000
+# The keyboard covers the tabs until the chat is closed
+- tapOn: "Back"
+- extendedWaitUntil:
+    visible: "5 conversations"
+    timeout: 15000
+- tapOn: "Home(, tab.*)?"
+- extendedWaitUntil:
+    notVisible: "Aisha Khan.*"
+    timeout: 15000
+- assertVisible: "Cara Hill, Do you do bridal hair.*"
+- assertNotVisible: "See all.*"
+- takeScreenshot: 10-06-answered

@@ -17,6 +17,22 @@ name: Signing in and answering customers
     timeout: 30000
 - takeScreenshot: 1-02-wrong-code
 - tapOn: "OK"
+# The eye next to each one shows what was typed
+- assertNotVisible: "Practice1!|9999"
+- tapOn: "Show auth code"
+- extendedWaitUntil:
+    visible: "9999"
+    timeout: 10000
+- tapOn: "Show password"
+- extendedWaitUntil:
+    visible: "Practice1!"
+    timeout: 10000
+- takeScreenshot: 1-02b-shown
+- tapOn: "Hide auth code"
+- tapOn: "Hide password"
+- extendedWaitUntil:
+    notVisible: "Practice1!|9999"
+    timeout: 10000
 - runFlow:
     file: ../steps/type-sign-in.yaml
     env:

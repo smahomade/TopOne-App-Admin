@@ -1,0 +1,93 @@
+# A new category from the "+" on Services. It's only kept once it has a service.
+appId: com.topone.admin
+name: A new category of services
+---
+- runFlow: ../steps/start-signed-in.yaml
+- tapOn: "Services(, tab.*)?"
+- extendedWaitUntil:
+    visible: "Blow dry"
+    timeout: 30000
+- tapOn: "Add a new category"
+- extendedWaitUntil:
+    visible: "New Category"
+    timeout: 10000
+- takeScreenshot: 9-01-new-category
+- tapOn: "Add Category"
+- extendedWaitUntil:
+    visible: "Type a name first\\."
+    timeout: 10000
+- tapOn: "Category name, e.g. Nails"
+- inputText: "colour"
+- tapOn: "Add Category"
+- extendedWaitUntil:
+    visible: "You already have .Colour.\\."
+    timeout: 10000
+- takeScreenshot: 9-02-already-there
+- eraseText: 10
+- inputText: "Nails"
+- tapOn: "Add Category"
+# The form opens for its first service
+- extendedWaitUntil:
+    visible: "Main Category"
+    timeout: 15000
+- assertNotVisible: "Or type a new category.*"
+- takeScreenshot: 9-03-form
+
+- scrollUntilVisible:
+    element: "Cancel"
+    centerElement: true
+    timeout: 180000
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible: "Main Category|Nails"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Add a new category"
+    direction: UP
+    centerElement: true
+    timeout: 180000
+- takeScreenshot: 9-04-cancelled
+- tapOn: "Add a new category"
+- extendedWaitUntil:
+    visible: "New Category"
+    timeout: 10000
+- tapOn: "Category name, e.g. Nails"
+- inputText: "Nails"
+- tapOn: "Add Category"
+- extendedWaitUntil:
+    visible: "Main Category"
+    timeout: 15000
+- scrollUntilVisible:
+    element: "Service name"
+    centerElement: true
+    timeout: 180000
+- tapOn: "Service name"
+- inputText: "Gel manicure"
+- pressKey: Enter
+- scrollUntilVisible:
+    element: "Role \\(e.g. Senior Stylist\\)"
+    centerElement: true
+    timeout: 180000
+- tapOn: "Role \\(e.g. Senior Stylist\\)"
+- inputText: "Nail Technician"
+- pressKey: Enter
+- scrollUntilVisible:
+    element: "Submit Service"
+    centerElement: true
+    timeout: 180000
+- tapOn: "Submit Service"
+- extendedWaitUntil:
+    visible: "Service added."
+    timeout: 15000
+- tapOn: "OK"
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "services", "count": 1, "where": {"main_category": "Nails", "service": "Gel manicure", "role": "Nail Technician"}}'
+- scrollUntilVisible:
+    element: "Gel manicure"
+    direction: UP
+    centerElement: true
+    timeout: 180000
+- takeScreenshot: 9-05-kept

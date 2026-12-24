@@ -1,0 +1,97 @@
+# Another photo as an album's cover, zoomed in and moved, then the first photo
+# again, zoomed out. Customers see the cover the way it's left here.
+appId: com.topone.admin
+name: An album's cover
+---
+- runFlow: ../steps/start-signed-in.yaml
+- tapOn: "Collections(, tab.*)?"
+- extendedWaitUntil:
+    visible: ".*Balayage.*"
+    timeout: 30000
+- takeScreenshot: 8-01-albums
+- tapOn: "Change the cover of Balayage"
+- extendedWaitUntil:
+    visible: "Save Cover"
+    timeout: 15000
+- takeScreenshot: 8-02-cover
+- tapOn: "Photo 2"
+- tapOn: "Zoom in"
+# Down as far as it goes, so its top is at the banner's top
+- repeat:
+    times: 2
+    commands:
+      - swipe:
+          from:
+            id: "cover-preview"
+          direction: DOWN
+- takeScreenshot: 8-03-second-photo
+# On a small phone the button is further down. Swiping from the middle of the
+# screen would move the photo instead.
+- swipe:
+    from:
+      text: "Or use another photo"
+    direction: UP
+- tapOn: "Save Cover"
+- extendedWaitUntil:
+    notVisible: "Save Cover"
+    timeout: 20000
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "collections", "count": 1, "where": {"title": "Balayage", "image_url": "*album-balayage-2.png", "cover_zoom": 1.15, "cover_y": 0}}'
+- takeScreenshot: 8-04-saved
+
+# It opens again the way it was saved. Cancel changes nothing.
+- tapOn: "Change the cover of Balayage"
+- extendedWaitUntil:
+    visible: "Save Cover"
+    timeout: 15000
+- takeScreenshot: 8-05-opens-as-saved
+- tapOn: "Photo 1"
+- swipe:
+    from:
+      text: "Or use another photo"
+    direction: UP
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible: "Save Cover"
+    timeout: 10000
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "collections", "count": 1, "where": {"title": "Balayage", "image_url": "*album-balayage-2.png", "cover_zoom": 1.15}}'
+
+- tapOn: "Change the cover of Balayage"
+- extendedWaitUntil:
+    visible: "Save Cover"
+    timeout: 15000
+- tapOn: "Photo 1"
+- tapOn: "Zoom out"
+- takeScreenshot: 8-06-first-photo-zoomed-out
+- swipe:
+    from:
+      text: "Or use another photo"
+    direction: UP
+- tapOn: "Save Cover"
+- extendedWaitUntil:
+    notVisible: "Save Cover"
+    timeout: 20000
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "collections", "count": 1, "where": {"title": "Balayage", "image_url": "*album-balayage-1.png", "cover_zoom": 0.87}}'
+# The old cover isn't one any more
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "collections", "count": 0, "where": {"image_url": "*album-balayage-2.png", "cover_zoom": 1.15}}'
+- takeScreenshot: 8-07-saved
+# Nothing is left covering the page
+- tapOn: "Home(, tab.*)?"
+- extendedWaitUntil:
+    visible: "What's on"
+    timeout: 15000

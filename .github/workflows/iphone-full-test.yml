@@ -124,15 +124,15 @@ jobs:
         include:
           # Signing in, the inbox, losing the internet, prices, and Profile
           - part: customers
-            tests: 1 2 3 7
+            tests: 1 2 3 7 9 10
           # Offers, salons and albums, all with photos from the phone
           - part: salon
-            tests: 4 5 6
+            tests: 4 5 6 8
           # The smallest iPhone on sale, all in one go: a second job would have to
           # wait for a second Mac
           - iphone: iPhone SE (3rd generation)
             part: everything
-            tests: 1 2 3 4 5 6 7
+            tests: 1 2 3 4 5 6 7 8 9 10
     steps:
       - uses: actions/checkout@v5
 
