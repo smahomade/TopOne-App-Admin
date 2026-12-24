@@ -182,11 +182,8 @@ const Collections = () => {
 
   const pickImage = async (onPick: (uri: string) => void) => {
     try {
-      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) {
-        Alert.alert('Permission required', 'Please allow access to your photo library.');
-        return;
-      }
+      // No need to ask for access to all their photos: the phone's own picker
+      // only hands over the one that's chosen.
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
         allowsEditing: true,
