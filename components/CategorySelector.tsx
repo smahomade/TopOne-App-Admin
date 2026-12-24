@@ -1,7 +1,14 @@
 import React from 'react';
 import { View, ScrollView, TouchableOpacity, Text } from 'react-native';
 
-const CategorySelector = ({ servicesData, selectedCategory, setSelectedCategory }) => {
+type CategorySelectorProps = {
+  // The services in each category; only the category names are used here.
+  servicesData: Record<string, unknown[]>;
+  selectedCategory: string;
+  setSelectedCategory: (category: string) => void;
+};
+
+const CategorySelector = ({ servicesData, selectedCategory, setSelectedCategory }: CategorySelectorProps) => {
   return (
     <ScrollView
       horizontal

@@ -1,7 +1,17 @@
 import { TouchableOpacity ,View, Text } from 'react-native'
 import React from 'react'
 
-const CustomButton = ({title, handlePress, containerStyles, textStyles, isLoading, backgroundColor = '#1A1817', textColor = '#F4F1EC' }) => {
+type CustomButtonProps = {
+  title: string
+  handlePress: () => void
+  containerStyles: string
+  textStyles: string
+  isLoading: boolean
+  backgroundColor?: string
+  textColor?: string
+}
+
+const CustomButton = ({title, handlePress, containerStyles, textStyles, isLoading, backgroundColor = '#1A1817', textColor = '#F4F1EC' }: CustomButtonProps) => {
   return (
 
     <TouchableOpacity 
