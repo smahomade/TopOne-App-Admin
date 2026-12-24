@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Modal, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { countServices, getCoveredRows, isSameTarget, type OfferTarget, type ServiceRow } from '../lib/bannerOffer';
+import { useSheetBottom } from '../lib/useSheetBottom';
 
 type Option = { key: string; label: string; detail?: string | null; isSelected: boolean; onPick: () => void };
 
@@ -19,6 +20,7 @@ type PickerProps = {
 
 const PickerSheet = ({ rows, chosen, onAdd, onClose }: PickerProps) => {
   const { top } = useSafeAreaInsets();
+  const sheetBottom = useSheetBottom();
   // As it was on opening, so "already in the offer" doesn't flash up while the
   // pop-up slides away after adding.
   const [alreadyChosen] = useState(chosen);
@@ -131,7 +133,7 @@ const PickerSheet = ({ rows, chosen, onAdd, onClose }: PickerProps) => {
 
   return (
     <View className="flex-1 justify-end" style={{ backgroundColor: 'rgba(0,0,0,0.6)', paddingTop: top + 12 }}>
-      <View className="bg-card rounded-t-2xl px-5 pt-5 pb-8" style={{ flexShrink: 1 }}>
+      <View className="bg-card rounded-t-2xl px-5 pt-5" style={{ flexShrink: 1, paddingBottom: sheetBottom }}>
         <View className="w-10 h-1 bg-field rounded-full self-center mb-5" />
         <Text className="text-ink font-psemibold text-xl mb-4">Which services?</Text>
 

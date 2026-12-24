@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { View, ScrollView, TouchableOpacity, Image, Text, Alert, ActivityIndicator, Modal, FlatList, TextInput, KeyboardAvoidingView, Platform, LayoutChangeEvent } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { supabase } from '../../lib/supabase';
 import CategorySelector from '../../components/CategorySelector';
 import ServiceList from '../../components/ServiceList';
@@ -12,6 +12,7 @@ import { icons } from '../../constants';
 import { useLocation } from '../../context/LocationContext';
 import { getErrorText } from '../../lib/errors';
 import { useRetryOnReturn } from '../../lib/useRetryOnReturn';
+import { useSheetBottom } from '../../lib/useSheetBottom';
 import { useStillShowing } from '../../lib/useStillShowing';
 import SalonLogo from '../../components/SalonLogo';
 
@@ -40,6 +41,8 @@ const isDurationOk = (duration: string) => {
 const Services = () => {
   const { selectedLocationId, selectedLocationName, locations, locationsFailed, setSelectedLocation, refreshLocations } = useLocation();
   const [locationPickerVisible, setLocationPickerVisible] = useState(false);
+  const { top: topInset } = useSafeAreaInsets();
+  const sheetBottom = useSheetBottom();
 
   const [selectedCategory, setSelectedCategory] = useState<string>('Cuts');
   const [servicesData, setServicesData] = useState<Record<string, any[]>>({});
@@ -365,17 +368,18 @@ const Services = () => {
       onRequestClose={() => setEditModal(false)}
     >
       {/* So every field can be reached with the keyboard open: Android shrinks
-          the page, and an iPhone scrolls to the box being typed in. */}
+          the page, and an iPhone scrolls to the box being typed in. It starts
+          below the clock, so nothing scrolls underneath it. */}
       <KeyboardAvoidingView
-        style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' }}
+        style={{ flex: 1, paddingTop: topInset, backgroundColor: 'rgba(0,0,0,0.6)' }}
         behavior={Platform.OS === 'ios' ? undefined : 'height'}
       >
       <ScrollView
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
-        contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end' }}
+        contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', paddingTop: 12 }}
       >
-        <View className="bg-card rounded-t-2xl px-5 pt-5 pb-8">
+        <View className="bg-card rounded-t-2xl px-5 pt-5" style={{ paddingBottom: sheetBottom }}>
           <View className="w-10 h-1 bg-field rounded-full self-center mb-5" />
           <Text className="text-ink font-psemibold text-xl mb-4">Edit Service</Text>
 
@@ -402,6 +406,7 @@ const Services = () => {
             placeholder="Duration (minutes)"
             placeholderTextColor="#8A8178"
             keyboardType="numeric"
+            returnKeyType="done"
             className="bg-field text-ink font-pregular rounded-xl px-4 py-3 mb-3"
           />
           <Text className="text-muted font-pregular text-xs mb-1 ml-1">Price (£) · empty shows "Price on consultation"</Text>
@@ -411,6 +416,7 @@ const Services = () => {
             placeholder="Price"
             placeholderTextColor="#8A8178"
             keyboardType="numeric"
+            returnKeyType="done"
             className="bg-field text-ink font-pregular rounded-xl px-4 py-3 mb-3"
           />
           <Text className="text-muted font-pregular text-xs mb-1 ml-1">Role</Text>

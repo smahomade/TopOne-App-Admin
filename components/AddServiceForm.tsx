@@ -8,6 +8,7 @@ const inputField = (value: string, setter: (v: string) => void, placeholder: str
     placeholder={placeholder}
     placeholderTextColor="#8A8178"
     keyboardType={numeric ? 'numeric' : 'default'}
+    returnKeyType={numeric ? 'done' : undefined}
     className="bg-field text-ink font-pregular rounded-xl px-4 py-3 mb-3"
   />
 );

@@ -20,6 +20,7 @@ import { supabase } from '../../lib/supabase';
 import { getErrorText } from '../../lib/errors';
 import { readPhoto } from '../../lib/photo';
 import { useRetryOnReturn } from '../../lib/useRetryOnReturn';
+import { useSheetBottom } from '../../lib/useSheetBottom';
 import * as ImagePicker from 'expo-image-picker';
 import { useLocation } from '../../context/LocationContext';
 import LoadProblem from '../../components/LoadProblem';
@@ -52,6 +53,7 @@ const Home = () => {
   const [locationPickerVisible, setLocationPickerVisible] = useState(false);
   const [logoModalVisible, setLogoModalVisible] = useState(false);
   const { top: topInset } = useSafeAreaInsets();
+  const sheetBottom = useSheetBottom();
 
   const [userName, setUserName] = useState<string | null>(null);
   const [banners, setBanners] = useState<Banner[]>([]);
@@ -449,7 +451,7 @@ const Home = () => {
   const bucketPickerModal = (
     <Modal visible={bucketModal} transparent animationType="slide" onRequestClose={() => setBucketModal(false)}>
       <View className="flex-1 justify-end" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
-        <View className="bg-card rounded-t-2xl px-5 pt-5 pb-8" style={{ maxHeight: '75%' }}>
+        <View className="bg-card rounded-t-2xl px-5 pt-5" style={{ maxHeight: '75%', paddingBottom: sheetBottom }}>
           <View className="w-10 h-1 bg-field rounded-full self-center mb-5" />
           <Text className="text-ink font-psemibold text-xl mb-4">Choose from uploads</Text>
 
@@ -579,17 +581,18 @@ const Home = () => {
 
       <Modal visible={addModal} transparent animationType="slide" onRequestClose={() => { if (!adding) setAddModal(false); }}>
         {/* So every field can be reached with the keyboard open: Android shrinks
-            the page, and an iPhone scrolls to the box being typed in. */}
+            the page, and an iPhone scrolls to the box being typed in. It starts
+            below the clock, so nothing scrolls underneath it. */}
         <KeyboardAvoidingView
-          style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' }}
+          style={{ flex: 1, paddingTop: topInset, backgroundColor: 'rgba(0,0,0,0.6)' }}
           behavior={Platform.OS === 'ios' ? undefined : 'height'}
         >
         <ScrollView
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets
-          contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', paddingTop: topInset + 12 }}
+          contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', paddingTop: 12 }}
         >
-          <View className="bg-card rounded-t-2xl px-5 pt-5 pb-8">
+          <View className="bg-card rounded-t-2xl px-5 pt-5" style={{ paddingBottom: sheetBottom }}>
             <View className="w-10 h-1 bg-field rounded-full self-center mb-5" />
             <Text className="text-ink font-psemibold text-xl mb-4">Add Banner</Text>
 
@@ -725,17 +728,18 @@ const Home = () => {
 
       <Modal visible={editModal} transparent animationType="slide" onRequestClose={() => { if (!saving) setEditModal(false); }}>
         {/* So every field can be reached with the keyboard open: Android shrinks
-            the page, and an iPhone scrolls to the box being typed in. */}
+            the page, and an iPhone scrolls to the box being typed in. It starts
+            below the clock, so nothing scrolls underneath it. */}
         <KeyboardAvoidingView
-          style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' }}
+          style={{ flex: 1, paddingTop: topInset, backgroundColor: 'rgba(0,0,0,0.6)' }}
           behavior={Platform.OS === 'ios' ? undefined : 'height'}
         >
         <ScrollView
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets
-          contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', paddingTop: topInset + 12 }}
+          contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', paddingTop: 12 }}
         >
-          <View className="bg-card rounded-t-2xl px-5 pt-5 pb-8">
+          <View className="bg-card rounded-t-2xl px-5 pt-5" style={{ paddingBottom: sheetBottom }}>
             <View className="w-10 h-1 bg-field rounded-full self-center mb-5" />
             <Text className="text-ink font-psemibold text-xl mb-4">Edit Banner</Text>
 
@@ -813,6 +817,7 @@ const Home = () => {
               placeholder={`Current: ${editing?.sort_order ?? ''}`}
               placeholderTextColor="#8A8178"
               keyboardType="numeric"
+              returnKeyType="done"
               className="bg-field text-ink font-pregular rounded-xl px-4 py-3 mb-3"
             />
 

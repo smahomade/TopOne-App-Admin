@@ -15,12 +15,13 @@ import {
   Platform,
   useWindowDimensions,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '../../lib/supabase';
 import { getErrorText } from '../../lib/errors';
 import { readPhoto } from '../../lib/photo';
 import { useRetryOnReturn } from '../../lib/useRetryOnReturn';
+import { useSheetBottom } from '../../lib/useSheetBottom';
 import { useStillShowing } from '../../lib/useStillShowing';
 import { icons, images } from '../../constants';
 import ConfirmModal from '../../components/ConfirmModal';
@@ -69,6 +70,8 @@ const Collections = () => {
   // photo's margins.
   const { width: windowWidth } = useWindowDimensions();
   const detailColWidth = (windowWidth - 48) / 2;
+  const { top: topInset } = useSafeAreaInsets();
+  const sheetBottom = useSheetBottom();
 
   const [entries, setEntries] = useState<CollectionEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -504,7 +507,7 @@ const Collections = () => {
   const bucketPickerModal = (
     <Modal visible={bucketModal} transparent animationType="slide" onRequestClose={() => setBucketModal(false)}>
       <View className="flex-1 justify-end" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
-        <View className="bg-card rounded-t-2xl px-5 pt-5 pb-8" style={{ maxHeight: '75%' }}>
+        <View className="bg-card rounded-t-2xl px-5 pt-5" style={{ maxHeight: '75%', paddingBottom: sheetBottom }}>
           <View className="w-10 h-1 bg-field rounded-full self-center mb-5" />
           <Text className="text-ink font-psemibold text-xl mb-4">Choose from uploads</Text>
 
@@ -556,15 +559,16 @@ const Collections = () => {
 
   const addImageModal = (
     <Modal visible={addModal} transparent animationType="slide" onRequestClose={closeAdd}>
-      <View className="flex-1 justify-end" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
+      <View className="flex-1 justify-end" style={{ paddingTop: topInset, backgroundColor: 'rgba(0,0,0,0.6)' }}>
         {/* An iPhone scrolls to the box being typed in, above the keyboard.
-            Android makes room for the keyboard by itself in a pop-up. */}
+            Android makes room for the keyboard by itself in a pop-up. It starts
+            below the clock, so nothing scrolls underneath it. */}
         <ScrollView
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets
-          contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end' }}
+          contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', paddingTop: 12 }}
         >
-          <View className="bg-card rounded-t-2xl px-5 pt-5 pb-8">
+          <View className="bg-card rounded-t-2xl px-5 pt-5" style={{ paddingBottom: sheetBottom }}>
             <View className="w-10 h-1 bg-field rounded-full self-center mb-5" />
             <Text className="text-ink font-psemibold text-xl mb-4">Add Collection Image</Text>
 
@@ -658,6 +662,7 @@ const Collections = () => {
                       placeholder="Year (e.g. 2025)"
                       placeholderTextColor="#8A8178"
                       keyboardType="numeric"
+                      returnKeyType="done"
                       className="bg-field text-ink font-pregular rounded-xl px-4 py-3 mb-3"
                     />
                   </>
@@ -724,7 +729,7 @@ const Collections = () => {
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: 32 }}
+          contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: sheetBottom }}
         >
           <View className="w-10 h-1 bg-field rounded-full self-center mb-5" />
           <Text className="text-ink font-psemibold text-xl mb-4">
@@ -1003,7 +1008,7 @@ const Collections = () => {
             keyboardShouldPersistTaps="handled"
             automaticallyAdjustKeyboardInsets
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: 32 }}
+            contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: sheetBottom }}
           >
             <View className="w-10 h-1 bg-field rounded-full self-center mb-5" />
             <Text className="text-ink font-psemibold text-xl mb-4">Edit Bundle</Text>
@@ -1043,6 +1048,7 @@ const Collections = () => {
               placeholder="e.g. 2025"
               placeholderTextColor="#8A8178"
               keyboardType="numeric"
+              returnKeyType="done"
               editable={editBundleShowYear}
               className="bg-field text-ink font-pregular rounded-xl px-4 py-3 mb-3"
               style={{ opacity: editBundleShowYear ? 1 : 0.4 }}
@@ -1064,6 +1070,7 @@ const Collections = () => {
               placeholder="e.g. 1, 2, 3 ..."
               placeholderTextColor="#8A8178"
               keyboardType="numeric"
+              returnKeyType="done"
               className="bg-field text-ink font-pregular rounded-xl px-4 py-3 mb-3"
             />
 

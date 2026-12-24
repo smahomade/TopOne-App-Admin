@@ -68,6 +68,7 @@ export default function Auth() {
         placeholder="Enter auth code"
         placeholderTextColor="#8A8178"
         keyboardType="numeric"
+        returnKeyType="done"
         secureTextEntry
         autoCapitalize="none"
         className={inputClass}
