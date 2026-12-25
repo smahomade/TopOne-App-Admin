@@ -1,0 +1,98 @@
+# Staff are asked about notifications on their first Home page. A notification
+# opens the customer it's about, with the app open on another page and with the
+# app closed.
+appId: com.topone.admin
+name: Phone notifications
+---
+# The app's start.yaml leaves the phone's own question about notifications alone
+- runFlow: ../full/steps/start.yaml
+- takeScreenshot: 1-01-start
+- tapOn: "LOG IN HERE"
+- runFlow:
+    file: ../full/steps/type-sign-in.yaml
+    env:
+      EMAIL: mia@example.com
+      CODE: "1234"
+- extendedWaitUntil:
+    visible: "(?s).*Would Like to Send You Notifications.*|Invalid login credentials|Not Now"
+    timeout: 60000
+# A busy Mac can lose letters as they're typed
+- runFlow:
+    when:
+      visible: "Invalid login credentials"
+    commands:
+      - tapOn: "OK"
+      - runFlow:
+          file: ../full/steps/type-sign-in.yaml
+          env:
+            EMAIL: mia@example.com
+            CODE: "1234"
+- runFlow: ../full/steps/no-saved-password.yaml
+
+- extendedWaitUntil:
+    visible: "(?s).*Would Like to Send You Notifications.*"
+    timeout: 60000
+- takeScreenshot: 2-01-question
+- tapOn: "Allow"
+- extendedWaitUntil:
+    notVisible: "(?s).*Would Like to Send You Notifications.*"
+    timeout: 15000
+- runFlow: ../full/steps/no-saved-password.yaml
+- extendedWaitUntil:
+    visible: "What's on"
+    timeout: 60000
+- takeScreenshot: 2-02-home
+
+# A chat with a booking request card, for a close look at its edges
+- tapOn: "Messages(, tab.*)?"
+- extendedWaitUntil:
+    visible: ".*Aisha Khan.*"
+    timeout: 30000
+- tapOn: ".*Aisha Khan.*"
+- extendedWaitUntil:
+    visible: "New Booking Request"
+    timeout: 15000
+- waitForAnimationToEnd
+- runScript:
+    file: phone-ask.js
+    env:
+      DO: look
+      WITH: '{"name": "5-01-request-card"}'
+
+- tapOn: "Profile(, tab.*)?"
+- extendedWaitUntil:
+    visible: "mia@example.com"
+    timeout: 20000
+- scrollUntilVisible:
+    element: "On\\. We'll tell you when a customer writes\\."
+    centerElement: true
+    timeout: 60000
+- assertVisible: "Notifications"
+- takeScreenshot: 5-02-profile
+
+# The app is open on Profile, and Aisha's chat was the last one open
+- runScript:
+    file: phone-ask.js
+    env:
+      DO: notify
+      WITH: '{"name": "3-app-open", "from": "ben@example.com", "chat": "Practice line", "text": "Could I come at 4 instead?"}'
+- extendedWaitUntil:
+    visible: "Could I come at 4 instead\\?"
+    timeout: 20000
+- assertVisible: "Practice line 16"
+- assertNotVisible: "New Booking Request"
+- takeScreenshot: 3-02-ben
+
+# The app is closed, and a customer who has never written sends a request
+- stopApp
+- runScript:
+    file: phone-ask.js
+    env:
+      DO: notify
+      WITH: '{"name": "4-app-closed", "from": "cara@example.com", "chat": "new", "text": "[BOOKING_REQUEST] Cara Hill would like to book for\nBlow dry (Stylist)\n\nPreferred dates:\nSat Jan 2, 11am\n\n(Please Cara Hill wait for an admin to respond)"}'
+- extendedWaitUntil:
+    visible: "New Booking Request"
+    timeout: 60000
+- assertVisible: "(?s).*Blow dry.*"
+- assertNotVisible: "(?s).*Wash, cut & finish.*"
+- takeScreenshot: 4-02-cara
