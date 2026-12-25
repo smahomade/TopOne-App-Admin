@@ -34,6 +34,7 @@ import { useLocation } from '../../context/LocationContext';
 import { getErrorText } from '../../lib/errors';
 import { getStaffCode } from '../../lib/staff';
 import { useOnScreen } from '../../lib/useOnScreen';
+import { setConversationOnScreen } from '../../lib/phoneNotifications';
 import { refreshUnreadCount } from '../../lib/useUnreadCount';
 import LoadProblem from '../../components/LoadProblem';
 import SalonLogo from '../../components/SalonLogo';
@@ -390,6 +391,12 @@ const Book = () => {
     if (isAdmin && onScreen) catchUp();
   }, [isAdmin, onScreen, openConvId]);
 
+  // A message they're already looking at doesn't need a notification as well.
+  useEffect(() => {
+    setConversationOnScreen(isFocused ? openConvId : null);
+    return () => setConversationOnScreen(null);
+  }, [isFocused, openConvId]);
+
   // Android's Back button leaves the open conversation, as the arrow does,
   // rather than jumping to the Home tab.
   useEffect(() => {
@@ -536,10 +543,10 @@ const Book = () => {
 
       return (
         <View key={msg.id} style={{ marginHorizontal: 12, marginVertical: 8 }}>
-          {/* Card */}
+          {/* Card, dark behind the white part: iPhones can leave a thin gap inside the border. */}
           <View
             style={{
-              backgroundColor: '#FFFFFF',
+              backgroundColor: '#1A1817',
               borderRadius: 16,
               borderWidth: 1.5,
               borderColor: '#1A1817',
@@ -554,7 +561,7 @@ const Book = () => {
               </Text>
             </View>
             {/* Body */}
-            <View style={{ paddingHorizontal: 14, paddingVertical: 12 }}>
+            <View style={{ backgroundColor: '#FFFFFF', paddingHorizontal: 14, paddingVertical: 12 }}>
               <Text style={{ color: '#1A1817', fontSize: 17, fontWeight: '700', lineHeight: 24 }}>
                 {request ? request.name : stripBookingPrefix(msg.content)}
               </Text>
