@@ -15,13 +15,14 @@
 } from 'react-native';
 import React, { useEffect, useRef, useState } from 'react';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { images, icons } from '../../constants';
 import { supabase } from '../../lib/supabase';
 import { getErrorText } from '../../lib/errors';
 import { readPhoto } from '../../lib/photo';
 import { useRetryOnReturn } from '../../lib/useRetryOnReturn';
 import { useSheetBottom } from '../../lib/useSheetBottom';
+import { useStillShowing } from '../../lib/useStillShowing';
 import * as ImagePicker from 'expo-image-picker';
 import LoadProblem from '../../components/LoadProblem';
 import SalonLogo from '../../components/SalonLogo';
@@ -116,6 +117,13 @@ const Location = () => {
   const [editImageUri, setEditImageUri] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  // From the salon card on Home: that salon's sheet opens by itself, and Home
+  // comes back once it has closed.
+  const { edit: editId } = useLocalSearchParams<{ edit?: string }>();
+  const openByItself = useRef(editId);
+  const editPopUp = useStillShowing(editModal);
+  const hasShownEdit = useRef(false);
+
   // Add modal
   const [addModal, setAddModal] = useState(false);
   const [newName, setNewName] = useState('');
@@ -143,6 +151,11 @@ const Location = () => {
     fetchLocations();
   }, []);
 
+  useEffect(() => {
+    if (editPopUp.isShowing) hasShownEdit.current = true;
+    else if (hasShownEdit.current && editId) router.back();
+  }, [editPopUp.isShowing]);
+
   const fetchLocations = async () => {
     setLoading(true);
     const { data, error } = await supabase
@@ -150,7 +163,12 @@ const Location = () => {
       .select('id, name, address_line_1, address_line_2, postcode, country, phone, email, opening_hours, image_url, sort_order')
       .order('sort_order', { ascending: true });
     setLoadFailed(!!error);
-    if (!error) setLocations(data ?? []);
+    if (!error) {
+      setLocations(data ?? []);
+      const salon = data?.find((item) => item.id === openByItself.current);
+      openByItself.current = undefined;
+      if (salon) void openEdit(salon);
+    }
     setLoading(false);
   };
   useRetryOnReturn(loadFailed, fetchLocations);
@@ -730,7 +748,13 @@ const Location = () => {
       </Modal>
 
      
-      <Modal visible={editModal} transparent animationType="slide" onRequestClose={() => { if (!saving) setEditModal(false); }}>
+      <Modal
+        visible={editModal}
+        transparent
+        animationType="slide"
+        onDismiss={editPopUp.onDismiss}
+        onRequestClose={() => { if (!saving) setEditModal(false); }}
+      >
         {/* So every box can be reached with the keyboard open: Android shrinks
             the pop-up, and an iPhone scrolls to the box being typed in. */}
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? undefined : 'height'}>
