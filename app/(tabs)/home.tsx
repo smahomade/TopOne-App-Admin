@@ -532,9 +532,17 @@ const Home = () => {
         ListHeaderComponent={(
           <View className="px-4 pt-6 pb-4">
             <View className="flex-row justify-between items-center mb-5">
-              <View>
+              {/* A long name shrinks, so it can't push the logo off the side. */}
+              <View className="mr-3 flex-1">
                 <Text className="text-muted font-pregular text-sm">{userName ? 'Welcome back,' : 'Welcome to'}</Text>
-                <Text className="text-ink font-display text-[28px]">{userName ?? 'TopOne'}</Text>
+                <Text
+                  className="text-ink font-display text-[28px]"
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.6}
+                >
+                  {userName ?? 'TopOne'}
+                </Text>
               </View>
 
               {/* Tapping the logo opens a pop-up to change it in both apps. */}

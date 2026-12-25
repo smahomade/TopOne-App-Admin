@@ -24,6 +24,7 @@ import {
   loadConversations,
   PAGE_SIZE,
   previewText,
+  readBookingRequest,
   stripBookingPrefix,
   type Conversation,
 } from '../../lib/conversations';
@@ -33,6 +34,7 @@ import { useLocation } from '../../context/LocationContext';
 import { getErrorText } from '../../lib/errors';
 import { getStaffCode } from '../../lib/staff';
 import { useOnScreen } from '../../lib/useOnScreen';
+import { refreshUnreadCount } from '../../lib/useUnreadCount';
 import LoadProblem from '../../components/LoadProblem';
 import SalonLogo from '../../components/SalonLogo';
 
@@ -369,6 +371,7 @@ const Book = () => {
     for (const ids of inGroups(unread)) {
       await supabase.from('messages').update({ is_read: true }).in('id', ids);
     }
+    refreshUnreadCount();
     void fetchConversations();
   };
 
@@ -505,7 +508,10 @@ const Book = () => {
             if (isOpen && onScreenRef.current && !msg.sender_is_admin && !msg.is_read) {
               // Staff are looking at it, so it shouldn't count as unread.
               void supabase.from('messages').update({ is_read: true }).eq('id', msg.id)
-                .then(() => fetchConversations());
+                .then(() => {
+                  refreshUnreadCount();
+                  return fetchConversations();
+                });
             } else {
               fetchConversations();
             }
@@ -526,11 +532,7 @@ const Book = () => {
 
     // ── Admin sees booking requests as a highlight card ──────────────────────
     if (isBookingRequest) {
-      // "John would like to book for\n<services>\n\nPreferred dates:\n<dates>\n\n(Please John wait ...)"
-      // The last part is a note for the customer, so it's left off here.
-      const parts = stripBookingPrefix(msg.content).split('\n\n').map((part) => part.trim());
-      const mainLine = parts[0];
-      const note = parts.find((part) => part.startsWith('Preferred dates'));
+      const request = readBookingRequest(msg.content);
 
       return (
         <View key={msg.id} style={{ marginHorizontal: 12, marginVertical: 8 }}>
@@ -553,14 +555,22 @@ const Book = () => {
             </View>
             {/* Body */}
             <View style={{ paddingHorizontal: 14, paddingVertical: 12 }}>
-              <Text style={{ color: '#1A1817', fontSize: 16, fontWeight: '600', lineHeight: 24 }}>
-                {mainLine}
+              <Text style={{ color: '#1A1817', fontSize: 17, fontWeight: '700', lineHeight: 24 }}>
+                {request ? request.name : stripBookingPrefix(msg.content)}
               </Text>
-              {!!note && (
-                <Text style={{ color: '#6B635A', fontSize: 14, marginTop: 10, lineHeight: 20 }}>
-                  {note}
+              {request?.services.map((service, index) => (
+                <Text key={index} style={{ color: '#1A1817', fontSize: 15, fontWeight: '600', marginTop: index === 0 ? 8 : 4, lineHeight: 21 }}>
+                  {service}
                 </Text>
+              ))}
+              {!!request?.dates.length && (
+                <Text style={{ color: '#6B635A', fontSize: 14, marginTop: 12, lineHeight: 20 }}>Preferred dates:</Text>
               )}
+              {request?.dates.map((date, index) => (
+                <Text key={index} style={{ color: '#1A1817', fontSize: 15, fontWeight: '600', marginTop: 2, lineHeight: 21 }}>
+                  {date}
+                </Text>
+              ))}
             </View>
           </View>
           <Text style={{ color: '#8A8178', fontSize: 11, marginTop: 4, marginHorizontal: 4 }}>
