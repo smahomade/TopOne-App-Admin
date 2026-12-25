@@ -83,6 +83,78 @@ name: Phone notifications
 - assertNotVisible: "New Booking Request"
 - takeScreenshot: 3-02-ben
 
+# With the live link down, only the notifications can bring the next two. The
+# first is for the chat that's on the screen.
+- runScript:
+    file: ../full/steps/ask.js
+    env:
+      DO: mode
+      WITH: '{"noLive": true}'
+- runScript:
+    file: phone-ask.js
+    env:
+      DO: arrive
+      WITH: '{"name": "6-chat-on-screen", "from": "ben@example.com", "chat": "Practice line", "text": "Or at 5?"}'
+- extendedWaitUntil:
+    visible: "Or at 5\\?"
+    timeout: 10000
+# The second is for the same chat, tapped from another page
+- tapOn: "Profile(, tab.*)?"
+- extendedWaitUntil:
+    visible: "Admin Code|On\\. We'll tell you when a customer writes\\."
+    timeout: 20000
+- runScript:
+    file: phone-ask.js
+    env:
+      DO: notify
+      WITH: '{"name": "7-same-chat", "from": "ben@example.com", "chat": "Practice line", "text": "Then 5 it is"}'
+- extendedWaitUntil:
+    visible: "Then 5 it is"
+    timeout: 20000
+- assertVisible: "Or at 5\\?"
+- takeScreenshot: 7-02-ben
+- runScript:
+    file: ../full/steps/ask.js
+    env:
+      DO: mode
+      WITH: "{}"
+- runScript:
+    file: phone-ask.js
+    env:
+      DO: live
+      WITH: '{"of": "mia@example.com"}'
+
+# A tap on the Locations page opens a second copy of Messages. What a customer
+# writes next, without a notification, still has to show up in it.
+- tapOn: "Home(, tab.*)?"
+- tapOn: "Richmond"
+- extendedWaitUntil:
+    visible: "Manage Locations"
+    timeout: 15000
+- tapOn: "Manage Locations"
+- extendedWaitUntil:
+    visible: ".*1 Example Street.*"
+    timeout: 20000
+- takeScreenshot: 8-01-locations
+- runScript:
+    file: phone-ask.js
+    env:
+      DO: notify
+      WITH: '{"name": "8-from-locations", "from": "aisha@example.com", "chat": "[BOOKING_REQUEST]", "text": "Is Thursday any good?"}'
+- extendedWaitUntil:
+    visible: "Is Thursday any good\\?"
+    timeout: 20000
+- assertVisible: "New Booking Request"
+- runScript:
+    file: ../full/steps/ask.js
+    env:
+      DO: customer-says
+      WITH: '{"from": "aisha@example.com", "text": "Friday works too"}'
+- extendedWaitUntil:
+    visible: "Friday works too"
+    timeout: 15000
+- takeScreenshot: 8-02-live-message
+
 # The app is closed, and a customer who has never written sends a request
 - stopApp
 - runScript:
