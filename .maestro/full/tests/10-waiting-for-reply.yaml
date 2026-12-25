@@ -7,6 +7,7 @@ name: Waiting for your reply
 - extendedWaitUntil:
     visible: "Aisha Khan, Wants Tue 29 Dec, morning, 1 unread"
     timeout: 30000
+- assertVisible: "Messages, tab, 1 unread"
 - takeScreenshot: 10-01-one-waiting
 - runScript:
     file: ../steps/ask.js
@@ -16,6 +17,9 @@ name: Waiting for your reply
 - extendedWaitUntil:
     visible: "Ben Okafor, Could I come at 4 instead.*"
     timeout: 20000
+- extendedWaitUntil:
+    visible: "Messages, tab, 2 unread"
+    timeout: 10000
 - takeScreenshot: 10-02-by-itself
 
 # It opens that customer's chat, also when another one was left open
@@ -40,6 +44,9 @@ name: Waiting for your reply
     notVisible: "Ben Okafor.*"
     timeout: 15000
 - assertVisible: "Aisha Khan, Wants Tue 29 Dec, morning"
+- extendedWaitUntil:
+    notVisible: "Messages, tab, .* unread"
+    timeout: 10000
 - runScript:
     file: ../steps/ask.js
     env:
