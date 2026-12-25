@@ -1,0 +1,162 @@
+# Changing the customers' Home page from the staff app's own: the words above the
+# offers, the salon's details, and which photos show at the bottom.
+appId: com.topone.admin
+name: Changing the customers' Home page
+---
+- runFlow: ../steps/start-signed-in.yaml
+- scrollUntilVisible:
+    element: "Edit the words above the offers"
+    centerElement: true
+    timeout: 180000
+- tapOn: "Edit the words above the offers"
+- extendedWaitUntil:
+    visible: "Words above the offers"
+    timeout: 10000
+- takeScreenshot: 11-01-words
+# The box, not the word above it
+- tapOn:
+    text: "Heading"
+    index: 1
+- eraseText: 20
+- inputText: "This week"
+- takeScreenshot: 11-02-keyboard
+- pressKey: Enter
+- tapOn: "Save"
+- extendedWaitUntil:
+    notVisible: "Words above the offers"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "This week"
+    timeout: 10000
+- takeScreenshot: 11-03-words-saved
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "app_settings", "count": 1, "where": {"key": "home_offers_title", "value": "This week"}}'
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "app_settings", "count": 1, "where": {"key": "home_offers_text", "value": "Browse the latest updates from the salon."}}'
+
+# The salon's own page opens on its details, and goes back once they've closed
+- scrollUntilVisible:
+    element: "Edit Richmond's details"
+    centerElement: true
+    timeout: 180000
+- takeScreenshot: 11-04-salon
+- tapOn: "Edit Richmond's details"
+- extendedWaitUntil:
+    visible: "Edit Location"
+    timeout: 20000
+- takeScreenshot: 11-05-salon-details
+- scrollUntilVisible:
+    element: "Cancel"
+    centerElement: true
+    timeout: 180000
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    visible: "Edit Richmond's details"
+    timeout: 20000
+- tapOn: "Edit Richmond's details"
+- extendedWaitUntil:
+    visible: "Edit Location"
+    timeout: 20000
+- scrollUntilVisible:
+    element: "Save Changes"
+    centerElement: true
+    timeout: 180000
+- tapOn: "Save Changes"
+- extendedWaitUntil:
+    visible: "Edit Richmond's details"
+    timeout: 30000
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "locations", "count": 1, "where": {"name": "Richmond", "phone": "020 7946 0123", "postcode": "EX1 1EX"}}'
+- takeScreenshot: 11-06-back-on-home
+
+# The photos: the first one last, one more from an album, and the second one off
+- scrollUntilVisible:
+    element: "Edit the photos on Home"
+    centerElement: true
+    timeout: 180000
+- tapOn: "Edit the photos on Home"
+- extendedWaitUntil:
+    visible: "Photos on Home"
+    timeout: 15000
+- assertVisible: "Showing now \\(3\\)"
+- assertVisible: "These are your newest photos.*"
+- takeScreenshot: 11-07-photos
+- tapOn: "Photo 1 of 3"
+- tapOn: "Move right"
+- tapOn: "Move right"
+- tapOn: "Photo 2 of 3"
+- takeScreenshot: 11-08-moved
+- tapOn: "Take off"
+- extendedWaitUntil:
+    visible: "Showing now \\(2\\)"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Balayage, photo 3"
+    centerElement: true
+    timeout: 180000
+- tapOn: "Balayage, photo 3"
+- takeScreenshot: 11-09-added
+- scrollUntilVisible:
+    element: "Showing now \\(3\\)"
+    direction: UP
+    centerElement: true
+    timeout: 180000
+- tapOn:
+    text: "Heading"
+    index: 1
+- eraseText: 20
+- inputText: "Our favourites"
+- takeScreenshot: 11-10-heading
+- pressKey: Enter
+- tapOn: "Save"
+- extendedWaitUntil:
+    notVisible: "Photos on Home"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "Our favourites"
+    timeout: 10000
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "app_settings", "count": 1, "where": {"key": "home_looks_photos"}, "photos": ["album-2021-1", "album-balayage-1", "album-balayage-3"]}'
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "app_settings", "count": 1, "where": {"key": "home_looks_title", "value": "Our favourites"}}'
+- takeScreenshot: 11-11-photos-saved
+
+# It opens the way it was saved, and can go back to the newest
+- tapOn: "Edit the photos on Home"
+- extendedWaitUntil:
+    visible: "You chose these.*"
+    timeout: 15000
+- takeScreenshot: 11-12-opens-as-saved
+- tapOn: "Show the newest photos instead"
+- extendedWaitUntil:
+    visible: "These are your newest photos.*"
+    timeout: 10000
+- tapOn: "Save"
+- extendedWaitUntil:
+    notVisible: "Photos on Home"
+    timeout: 20000
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "app_settings", "count": 1, "where": {"key": "home_looks_photos"}, "photos": []}'
+# Nothing is left covering the page
+- tapOn: "Services(, tab.*)?"
+- extendedWaitUntil:
+    visible: "Blow dry"
+    timeout: 20000
