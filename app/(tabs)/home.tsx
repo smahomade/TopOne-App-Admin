@@ -9,16 +9,37 @@ import {
   ActivityIndicator,
   Alert,
   ScrollView,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import React, { useEffect, useState, useCallback } from 'react';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { images, icons } from '../../constants';
 import { router, useFocusEffect } from 'expo-router';
 import { supabase } from '../../lib/supabase';
+import { getErrorText } from '../../lib/errors';
+import { readPhoto } from '../../lib/photo';
+import { useHomeOffers } from '../../lib/useHomeOffers';
+import { useRetryOnReturn } from '../../lib/useRetryOnReturn';
+import { useSheetBottom } from '../../lib/useSheetBottom';
+import { useWaitingConversations } from '../../lib/useWaitingConversations';
 import * as ImagePicker from 'expo-image-picker';
 import { useLocation } from '../../context/LocationContext';
+import LoadProblem from '../../components/LoadProblem';
+import NewTag from '../../components/NewTag';
 import SalonLogo from '../../components/SalonLogo';
+import ShowMoreOffers from '../../components/ShowMoreOffers';
 import ChangeLogoModal from '../../components/ChangeLogoModal';
+import OfferFields from '../../components/OfferFields';
+import WaitingMessages from '../../components/WaitingMessages';
+import {
+  EMPTY_OFFER,
+  getOfferColumns,
+  getOfferProblem,
+  readOfferDraft,
+  type OfferColumns,
+  type OfferDraft,
+} from '../../lib/bannerOffer';
 
 type Banner = {
   id: string;
@@ -26,20 +47,26 @@ type Banner = {
   description: string;
   long_description: string;
   image_url: string;
+  location_id: string | null;
   sort_order: number;
   text_align: 'left' | 'right';
-};
+} & OfferColumns;
 
 const STORAGE_BUCKET = 'images';
 
 const Home = () => {
-  const { selectedLocationId, selectedLocationName, locations, setSelectedLocation, refreshLocations } = useLocation();
+  const { selectedLocationId, selectedLocationName, locations, locationsFailed, setSelectedLocation, refreshLocations } = useLocation();
   const [locationPickerVisible, setLocationPickerVisible] = useState(false);
   const [logoModalVisible, setLogoModalVisible] = useState(false);
+  const { top: topInset } = useSafeAreaInsets();
+  const sheetBottom = useSheetBottom();
 
-  const [userName, setUserName] = useState('Guest');
+  const [userName, setUserName] = useState<string | null>(null);
   const [banners, setBanners] = useState<Banner[]>([]);
   const [loadingBanners, setLoadingBanners] = useState(true);
+  const [bannersFailed, setBannersFailed] = useState(false);
+  const { hiddenCount, isNew, isOpen, newHiddenCount, openList, shownOffers, toggleList } = useHomeOffers(banners);
+  const { failed: messagesFailed, reload: reloadMessages, waiting } = useWaitingConversations();
 
   // Edit modal state
   const [editModal, setEditModal] = useState(false);
@@ -56,12 +83,14 @@ const Home = () => {
   const [newLongDesc, setNewLongDesc] = useState('');
   const [newImageUri, setNewImageUri] = useState<string | null>(null);
   const [newAlign, setNewAlign] = useState<'left' | 'right'>('left');
+  const [newOffer, setNewOffer] = useState<OfferDraft>(EMPTY_OFFER);
   const [adding, setAdding] = useState(false);
 
   // Edit alignment
   const [editAlign, setEditAlign] = useState<'left' | 'right'>('left');
   const [editLongDesc, setEditLongDesc] = useState('');
   const [editSortOrder, setEditSortOrder] = useState('');
+  const [editOffer, setEditOffer] = useState<OfferDraft>(EMPTY_OFFER);
 
   // Bucket picker state
   const [bucketModal, setBucketModal] = useState(false);
@@ -71,16 +100,18 @@ const Home = () => {
 
   useEffect(() => {
     // Fetch name immediately for any existing session
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session?.user) fetchUserName(session.user.id);
-    });
+    refreshUserName();
 
     // Re-fetch name whenever auth state changes (e.g. after login)
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      // Reading the name renews the login first when the phone's clock is over
+      // an hour ahead, so doing it after every renewal would never stop.
+      if (event === 'TOKEN_REFRESHED') return;
+
       if (session?.user) {
         fetchUserName(session.user.id);
       } else {
-        setUserName('Guest');
+        setUserName(null);
       }
     });
 
@@ -108,11 +139,15 @@ const Home = () => {
     }
   };
 
+  const refreshUserName = () => {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (session?.user) fetchUserName(session.user.id);
+    });
+  };
+
   useFocusEffect(
     useCallback(() => {
-      supabase.auth.getSession().then(({ data: { session } }) => {
-        if (session?.user) fetchUserName(session.user.id);
-      });
+      refreshUserName();
       refreshLocations();
     }, [])
   );
@@ -120,24 +155,28 @@ const Home = () => {
   const fetchBanners = async () => {
     setLoadingBanners(true);
 
-    try {
-      const { data, error } = await supabase
-        .from('banners')
-        .select('id, title, description, long_description, image_url, sort_order, text_align')
-        .eq('location_id', selectedLocationId)
-        .order('sort_order', { ascending: true });
+    const { data, error } = await supabase
+      .from('banners')
+      .select('id, title, description, long_description, image_url, location_id, sort_order, text_align, discount_percent, discount_targets, new_clients_only, ends_on')
+      .eq('location_id', selectedLocationId)
+      .order('sort_order', { ascending: true });
 
-      if (error) {
-        console.error('Error fetching banners:', error.message);
-      } else {
-        setBanners(data ?? []);
-      }
-    } catch (error) {
-      console.error('Unexpected error fetching banners:', error);
-    } finally {
-      setLoadingBanners(false);
-    }
+    setBannersFailed(!!error);
+    if (!error) setBanners(data ?? []);
+    setLoadingBanners(false);
   };
+
+  // Nothing can be added meanwhile either: without its salon, a new banner
+  // would belong to none.
+  const loadProblem = selectedLocationId ? bannersFailed && !loadingBanners : locationsFailed;
+
+  const retryLoading = () => {
+    refreshUserName();
+    void reloadMessages();
+    if (selectedLocationId) void fetchBanners();
+    else void refreshLocations();
+  };
+  useRetryOnReturn(loadProblem, retryLoading);
 
   const openEdit = (banner: Banner) => {
     setEditing(banner);
@@ -147,6 +186,7 @@ const Home = () => {
     setEditImageUri(null);
     setEditAlign(banner.text_align ?? 'left');
     setEditSortOrder(String(banner.sort_order ?? ''));
+    setEditOffer(readOfferDraft(banner));
     setEditModal(true);
   };
 
@@ -156,18 +196,14 @@ const Home = () => {
     setNewLongDesc('');
     setNewImageUri(null);
     setNewAlign('left');
+    setNewOffer(EMPTY_OFFER);
     setAddModal(true);
   };
 
   const pickImage = async (onPick: (uri: string) => void) => {
     try {
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-
-      if (!permission.granted) {
-        Alert.alert('Permission required', 'Please allow access to your photo library.');
-        return;
-      }
-
+      // No need to ask for access to all their photos: the phone's own picker
+      // only hands over the one that's chosen.
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
         allowsEditing: true,
@@ -201,20 +237,16 @@ const Home = () => {
         }));
       setBucketImages(images);
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Could not load bucket images.');
+      Alert.alert("Couldn't load the uploads", getErrorText(err, 'Try again.'));
       setBucketModal(false);
     } finally {
       setLoadingBucket(false);
     }
   };
 
-  const uploadImageToStorage = async (localUri: string, filePrefix: string) => {    const fileExt = 'jpg';
-    const fileName = `${filePrefix}-${Date.now()}.${fileExt}`;
-
-    const response = await fetch(localUri);
-    // The photo's bytes, as Supabase asks for on phones: a Blob upload can
-    // arrive empty or fail outright from an iPhone.
-    const fileData = await response.arrayBuffer();
+  const uploadImageToStorage = async (localUri: string, filePrefix: string) => {
+    const fileName = `${filePrefix}-${Date.now()}.jpg`;
+    const fileData = await readPhoto(localUri);
 
     const { error: uploadError } = await supabase.storage
       .from(STORAGE_BUCKET)
@@ -242,7 +274,7 @@ const Home = () => {
         text: 'Delete', style: 'destructive',
         onPress: async () => {
           const { error } = await supabase.from('banners').delete().eq('id', editing.id);
-          if (error) return Alert.alert('Error', error.message);
+          if (error) return Alert.alert('Could not delete the banner', getErrorText(error, 'Try again.'));
           setEditModal(false);
           setEditing(null);
           setEditImageUri(null);
@@ -257,6 +289,17 @@ const Home = () => {
 
     if (!editTitle.trim()) {
       Alert.alert('Title required', 'Please enter a banner title.');
+      return;
+    }
+
+    if (!/^\d{0,4}$/.test(editSortOrder.trim())) {
+      Alert.alert('Check the sort order', 'Type a whole number, like 2.');
+      return;
+    }
+
+    const offerProblem = getOfferProblem(editOffer);
+    if (offerProblem) {
+      Alert.alert(offerProblem.title, offerProblem.message);
       return;
     }
 
@@ -283,6 +326,7 @@ const Home = () => {
           image_url,
           text_align: editAlign,
           sort_order: editSortOrder.trim() !== '' ? Number(editSortOrder) : editing.sort_order,
+          ...getOfferColumns(editOffer),
         })
         .eq('id', editing.id);
 
@@ -295,7 +339,7 @@ const Home = () => {
       setEditSortOrder('');
       await fetchBanners();
     } catch (err: any) {
-      Alert.alert('Save failed', err?.message || 'Failed to save banner changes.');
+      Alert.alert('Save failed', getErrorText(err, 'Failed to save banner changes.'));
     } finally {
       setSaving(false);
     }
@@ -309,6 +353,12 @@ const Home = () => {
 
     if (!newTitle.trim()) {
       Alert.alert('Title required', 'Please enter a banner title.');
+      return;
+    }
+
+    const offerProblem = getOfferProblem(newOffer);
+    if (offerProblem) {
+      Alert.alert(offerProblem.title, offerProblem.message);
       return;
     }
 
@@ -331,6 +381,7 @@ const Home = () => {
         sort_order: nextOrder,
         text_align: newAlign,
         location_id: selectedLocationId,
+        ...getOfferColumns(newOffer),
       });
 
       if (error) throw error;
@@ -340,9 +391,11 @@ const Home = () => {
       setNewDesc('');
       setNewLongDesc('');
       setNewImageUri(null);
+      // It goes at the end, so open the list for them to see it there.
+      openList();
       await fetchBanners();
     } catch (err: any) {
-      Alert.alert('Upload failed', err?.message || 'Failed to upload banner.');
+      Alert.alert('Upload failed', getErrorText(err, 'Failed to upload banner.'));
     } finally {
       setAdding(false);
     }
@@ -372,6 +425,12 @@ const Home = () => {
           borderRadius: 16,
         }}
       />
+
+      {isNew(item) && (
+        <View className="absolute top-3 left-3">
+          <NewTag />
+        </View>
+      )}
 
       <View className="absolute top-3 right-3 bg-field px-2 py-1 rounded-lg flex-row items-center">
         <Image
@@ -406,9 +465,9 @@ const Home = () => {
   // Rendered inside the Add and Edit sheets' own Modals: an iPhone only shows
   // a pop-up on top of another one when it sits inside it.
   const bucketPickerModal = (
-    <Modal visible={bucketModal} transparent animationType="slide">
+    <Modal visible={bucketModal} transparent animationType="slide" onRequestClose={() => setBucketModal(false)}>
       <View className="flex-1 justify-end" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
-        <View className="bg-card rounded-t-2xl px-5 pt-5 pb-8" style={{ maxHeight: '75%' }}>
+        <View className="bg-card rounded-t-2xl px-5 pt-5" style={{ maxHeight: '75%', paddingBottom: sheetBottom }}>
           <View className="w-10 h-1 bg-field rounded-full self-center mb-5" />
           <Text className="text-ink font-psemibold text-xl mb-4">Choose from uploads</Text>
 
@@ -423,9 +482,11 @@ const Home = () => {
           ) : (
             <ScrollView showsVerticalScrollIndicator={false}>
               <View className="flex-row flex-wrap">
-                {bucketImages.map((img) => (
+                {bucketImages.map((img, index) => (
                   <TouchableOpacity
                     key={img.name}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Picture ${index + 1}`}
                     onPress={() => {
                       bucketOnPick?.(img.url);
                       setBucketModal(false);
@@ -449,7 +510,7 @@ const Home = () => {
             onPress={() => setBucketModal(false)}
             className="items-center py-3 mt-3"
           >
-            <Text className="text-muted font-pregular">Cancel</Text>
+            <Text className="text-danger font-pregular">Cancel</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -457,19 +518,31 @@ const Home = () => {
   );
 
   return (
-    <SafeAreaView className="bg-cream flex-1">
+    // No bottom edge: the tab bar already leaves room for the phone's bottom
+    // bar, and leaving it twice cut the page off above the tabs.
+    <SafeAreaView edges={['top', 'left', 'right']} className="bg-cream flex-1">
       <FlatList
-        data={banners}
+        data={shownOffers}
         keyExtractor={(item) => item.id}
         renderItem={renderBanner}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 32 }}
-        ListHeaderComponent={() => (
+        // Not a function: that would build the whole top of the page again each
+        // time something on it changes.
+        ListHeaderComponent={(
           <View className="px-4 pt-6 pb-4">
             <View className="flex-row justify-between items-center mb-5">
-              <View>
-                <Text className="text-muted font-pregular text-sm">Welcome back,</Text>
-                <Text className="text-ink font-display text-[28px]">{userName}</Text>
+              {/* A long name shrinks, so it can't push the logo off the side. */}
+              <View className="mr-3 flex-1">
+                <Text className="text-muted font-pregular text-sm">{userName ? 'Welcome back,' : 'Welcome to'}</Text>
+                <Text
+                  className="text-ink font-display text-[28px]"
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.6}
+                >
+                  {userName ?? 'TopOne'}
+                </Text>
               </View>
 
               {/* Tapping the logo opens a pop-up to change it in both apps. */}
@@ -503,34 +576,56 @@ const Home = () => {
               <Text className="text-ink font-psemibold text-sm">{selectedLocationName || 'Select Location'}</Text>
             </TouchableOpacity>
 
+            <WaitingMessages conversations={waiting} failed={messagesFailed} onRetry={reloadMessages} />
+
             <Text className="text-ink font-display text-[22px] mb-3">What's on</Text>
 
-            <TouchableOpacity
-              onPress={openAdd}
-              activeOpacity={0.8}
-              className="bg-ink rounded-2xl h-16 items-center justify-center flex-row mb-3"
-            >
-              <View
-                className="w-8 h-8 rounded-full items-center justify-center mr-2"
-                style={{ backgroundColor: 'rgba(244, 241, 236, 0.18)' }}
+            {loadProblem ? (
+              <LoadProblem title="Your banners couldn't be loaded" onRetry={retryLoading} />
+            ) : selectedLocationId ? (
+              <TouchableOpacity
+                onPress={openAdd}
+                activeOpacity={0.8}
+                className="bg-ink rounded-2xl h-16 items-center justify-center flex-row mb-3"
               >
-                <Text className="text-cream font-psemibold text-xl">+</Text>
-              </View>
-              <Text className="text-cream font-psemibold text-base">Add New Banner</Text>
-            </TouchableOpacity>
+                <View
+                  className="w-8 h-8 rounded-full items-center justify-center mr-2"
+                  style={{ backgroundColor: 'rgba(244, 241, 236, 0.18)' }}
+                >
+                  <Text className="text-cream font-psemibold text-xl">+</Text>
+                </View>
+                <Text className="text-cream font-psemibold text-base">Add New Banner</Text>
+              </TouchableOpacity>
+            ) : null}
 
-            {loadingBanners && (
+            {loadingBanners && !loadProblem && (
               <View className="py-10 items-center">
                 <ActivityIndicator size="large" color="#1A1817" />
               </View>
             )}
           </View>
         )}
+        ListFooterComponent={
+          hiddenCount > 0 ? (
+            <ShowMoreOffers hiddenCount={hiddenCount} isOpen={isOpen} newCount={newHiddenCount} onPress={toggleList} />
+          ) : undefined
+        }
       />
 
-      <Modal visible={addModal} transparent animationType="slide">
-        <View className="flex-1 justify-end" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
-          <View className="bg-card rounded-t-2xl px-5 pt-5 pb-8">
+      <Modal visible={addModal} transparent animationType="slide" onRequestClose={() => { if (!adding) setAddModal(false); }}>
+        {/* So every field can be reached with the keyboard open: Android shrinks
+            the page, and an iPhone scrolls to the box being typed in. It starts
+            below the clock, so nothing scrolls underneath it. */}
+        <KeyboardAvoidingView
+          style={{ flex: 1, paddingTop: topInset, backgroundColor: 'rgba(0,0,0,0.6)' }}
+          behavior={Platform.OS === 'ios' ? undefined : 'height'}
+        >
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
+          contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', paddingTop: 12 }}
+        >
+          <View className="bg-card rounded-t-2xl px-5 pt-5" style={{ paddingBottom: sheetBottom }}>
             <View className="w-10 h-1 bg-field rounded-full self-center mb-5" />
             <Text className="text-ink font-psemibold text-xl mb-4">Add Banner</Text>
 
@@ -547,8 +642,8 @@ const Home = () => {
                     resizeMode="cover"
                   />
                   <View
-                    className="absolute inset-0 items-center justify-center"
-                    style={{ backgroundColor: 'rgba(0,0,0,0.35)' }}
+                    className="items-center justify-center"
+                    style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.35)' }}
                   >
                     <Image
                       source={icons.upload}
@@ -556,7 +651,7 @@ const Home = () => {
                       tintColor="#fff"
                       resizeMode="contain"
                     />
-                    <Text className="text-ink font-pregular text-sm">Tap to change</Text>
+                    <Text className="text-white font-pregular text-sm">Tap to change</Text>
                   </View>
                 </>
               ) : (
@@ -637,6 +732,12 @@ const Home = () => {
               </TouchableOpacity>
             </View>
 
+            <OfferFields
+              locationId={selectedLocationId}
+              offer={newOffer}
+              onChange={(changes) => setNewOffer((offer) => ({ ...offer, ...changes }))}
+            />
+
             <TouchableOpacity
               onPress={addBanner}
               disabled={adding}
@@ -650,16 +751,28 @@ const Home = () => {
             </TouchableOpacity>
 
             <TouchableOpacity onPress={() => setAddModal(false)} className="items-center py-2">
-              <Text className="text-muted font-pregular">Cancel</Text>
+              <Text className="text-danger font-pregular">Cancel</Text>
             </TouchableOpacity>
           </View>
-        </View>
+        </ScrollView>
+        </KeyboardAvoidingView>
         {bucketPickerModal}
       </Modal>
 
-      <Modal visible={editModal} transparent animationType="slide">
-        <View className="flex-1 justify-end" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
-          <View className="bg-card rounded-t-2xl px-5 pt-5 pb-8">
+      <Modal visible={editModal} transparent animationType="slide" onRequestClose={() => { if (!saving) setEditModal(false); }}>
+        {/* So every field can be reached with the keyboard open: Android shrinks
+            the page, and an iPhone scrolls to the box being typed in. It starts
+            below the clock, so nothing scrolls underneath it. */}
+        <KeyboardAvoidingView
+          style={{ flex: 1, paddingTop: topInset, backgroundColor: 'rgba(0,0,0,0.6)' }}
+          behavior={Platform.OS === 'ios' ? undefined : 'height'}
+        >
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
+          contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', paddingTop: 12 }}
+        >
+          <View className="bg-card rounded-t-2xl px-5 pt-5" style={{ paddingBottom: sheetBottom }}>
             <View className="w-10 h-1 bg-field rounded-full self-center mb-5" />
             <Text className="text-ink font-psemibold text-xl mb-4">Edit Banner</Text>
 
@@ -680,8 +793,8 @@ const Home = () => {
                 resizeMode="cover"
               />
               <View
-                className="absolute inset-0 items-center justify-center"
-                style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}
+                className="items-center justify-center"
+                style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.4)' }}
               >
                 <Image
                   source={icons.upload}
@@ -689,7 +802,7 @@ const Home = () => {
                   tintColor="#fff"
                   resizeMode="contain"
                 />
-                <Text className="text-ink font-pregular text-sm">Tap to change image</Text>
+                <Text className="text-white font-pregular text-sm">Tap to change image</Text>
               </View>
             </TouchableOpacity>
 
@@ -737,6 +850,7 @@ const Home = () => {
               placeholder={`Current: ${editing?.sort_order ?? ''}`}
               placeholderTextColor="#8A8178"
               keyboardType="numeric"
+              returnKeyType="done"
               className="bg-field text-ink font-pregular rounded-xl px-4 py-3 mb-3"
             />
 
@@ -768,6 +882,12 @@ const Home = () => {
               </TouchableOpacity>
             </View>
 
+            <OfferFields
+              locationId={selectedLocationId}
+              offer={editOffer}
+              onChange={(changes) => setEditOffer((offer) => ({ ...offer, ...changes }))}
+            />
+
             <TouchableOpacity
               onPress={saveChanges}
               disabled={saving}
@@ -785,10 +905,11 @@ const Home = () => {
             </TouchableOpacity>
 
             <TouchableOpacity onPress={() => setEditModal(false)} className="items-center py-2">
-              <Text className="text-muted font-pregular">Cancel</Text>
+              <Text className="text-ink font-pregular">Cancel</Text>
             </TouchableOpacity>
           </View>
-        </View>
+        </ScrollView>
+        </KeyboardAvoidingView>
         {bucketPickerModal}
       </Modal>
       {/* Location picker modal */}
@@ -843,7 +964,7 @@ const Home = () => {
               onPress={() => setLocationPickerVisible(false)}
               style={{ padding: 16, alignItems: 'center' }}
             >
-              <Text style={{ color: '#8A8178', fontFamily: 'DMSans-Regular', fontSize: 14 }}>Cancel</Text>
+              <Text style={{ color: '#B3261E', fontFamily: 'DMSans-Regular', fontSize: 14 }}>Cancel</Text>
             </TouchableOpacity>
           </View>
         </View>

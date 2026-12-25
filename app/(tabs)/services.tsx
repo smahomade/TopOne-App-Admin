@@ -1,29 +1,66 @@
-import React, { useState, useEffect } from 'react';
-import { View, ScrollView, TouchableOpacity, Image, Text, Alert, ActivityIndicator, Modal, FlatList, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import React, { useState, useEffect, useRef } from 'react';
+import { View, ScrollView, TouchableOpacity, Image, Text, Alert, ActivityIndicator, Modal, FlatList, TextInput, KeyboardAvoidingView, Platform, LayoutChangeEvent } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { supabase } from '../../lib/supabase';
 import CategorySelector from '../../components/CategorySelector';
+import NewCategoryModal from '../../components/NewCategoryModal';
 import ServiceList from '../../components/ServiceList';
 import AddServiceForm from '../../components/AddServiceForm';
 import RolesModal from '../../components/RolesModal';
 import ConfirmModal from '../../components/ConfirmModal';
-import { images, icons } from '../../constants';
+import LoadProblem from '../../components/LoadProblem';
+import { icons } from '../../constants';
 import { useLocation } from '../../context/LocationContext';
-
-// An empty price is saved as no price, which customers see as
-// "Price on consultation", as on the salon's website.
-const parsePrice = (value: string) => (value.trim() === '' ? null : Number(value));
+import { getErrorText } from '../../lib/errors';
+import { useBoxInView } from '../../lib/useBoxInView';
+import { useRetryOnReturn } from '../../lib/useRetryOnReturn';
+import { useSheetBottom } from '../../lib/useSheetBottom';
+import { useStillShowing } from '../../lib/useStillShowing';
 import SalonLogo from '../../components/SalonLogo';
 
+// A price in pounds or a duration in minutes. Empty is null: customers then see
+// "Price on consultation", as on the salon's website. The database only keeps
+// whole numbers, so anything else ("62.50", "62,50", "abc") is undefined, and
+// staff are asked to correct it. It used to wipe the price without a word.
+const readWholeNumber = (text: string): number | null | undefined => {
+  const digits = text.trim().replace(/^£\s*/, '').replace(/,(?=\d{3}$)/, '').replace(/\.0{1,2}$/, '');
+  if (digits === '') return null;
+  return /^\d{1,4}$/.test(digits) ? Number(digits) : undefined;
+};
+
+const isPriceOk = (price: string) => {
+  if (readWholeNumber(price) !== undefined) return true;
+  Alert.alert('Check the price', 'Type whole pounds with no pence, like 65. Leave it empty to show "Price on consultation".');
+  return false;
+};
+
+const isDurationOk = (duration: string) => {
+  if (readWholeNumber(duration) !== undefined) return true;
+  Alert.alert('Check the duration', 'Type whole minutes, like 45, or leave it empty.');
+  return false;
+};
+
 const Services = () => {
-  const { selectedLocationId, selectedLocationName, locations, setSelectedLocation } = useLocation();
+  const { selectedLocationId, selectedLocationName, locations, locationsFailed, setSelectedLocation, refreshLocations } = useLocation();
   const [locationPickerVisible, setLocationPickerVisible] = useState(false);
+  const { top: topInset } = useSafeAreaInsets();
+  const sheetBottom = useSheetBottom();
 
   const [selectedCategory, setSelectedCategory] = useState<string>('Cuts');
   const [servicesData, setServicesData] = useState<Record<string, any[]>>({});
+  // Named with the + button. A category is only saved as part of its services,
+  // so until it has one it's kept here.
+  const [newCategory, setNewCategory] = useState<string | null>(null);
+  const [namingCategory, setNamingCategory] = useState(false);
+  const savedCategories = Object.keys(servicesData);
+  const isNewCategoryUnsaved = newCategory !== null && !savedCategories.includes(newCategory);
+  const categories = isNewCategoryUnsaved ? [...savedCategories, newCategory] : savedCategories;
   const [selectedService, setSelectedService] = useState(null);
   const [showRolesModal, setShowRolesModal] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [listState, setListState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [saving, setSaving] = useState(false);
+  // State changes a moment after a tap, so a quick double tap could save twice.
+  const savingRef = useRef(false);
 
   const [mainCategory, setMainCategory] = useState('Cuts');
   const [serviceCategory, setServiceCategory] = useState('');
@@ -32,6 +69,10 @@ const Services = () => {
   const [role, setRole] = useState('');
   const [duration, setDuration] = useState('');
   const [showAddForm, setShowAddForm] = useState(false);
+  const pageRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const keepBoxInView = useBoxInView(pageRef);
+  // How far down the page the Add New Service form starts, once it's open
+  const addFormTop = useRef<number | null>(null);
 
   // Edit state
   const [editModal, setEditModal] = useState(false);
@@ -52,25 +93,32 @@ const Services = () => {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
+  // Both open on top of the options sheet, which has to close after them.
+  const editSheet = useStillShowing(editModal);
+  const deletePricePopUp = useStillShowing(!!pendingRoleDelete);
+
   useEffect(() => {
     if (selectedLocationId) {
-      fetchServices();
+      setListState('loading');
       setServicesData({});
+      setNewCategory(null);
+      fetchServices();
     }
   }, [selectedLocationId]);
 
   // Each location has its own categories, so fall back to its first one.
   useEffect(() => {
-    const categories = Object.keys(servicesData);
-    if (categories.length > 0 && !categories.includes(selectedCategory)) {
-      setSelectedCategory(categories[0]);
-      setMainCategory(categories[0]);
+    // Its first service saved it, so now it's a category like the others.
+    if (newCategory && savedCategories.includes(newCategory)) setNewCategory(null);
+    if (savedCategories.length > 0 && !categories.includes(selectedCategory)) {
+      setSelectedCategory(savedCategories[0]);
+      setMainCategory(savedCategories[0]);
     }
   }, [servicesData]);
 
+  // Keeps the list on screen while it refreshes, so staff don't lose their place.
   const fetchServices = async () => {
     try {
-      setLoading(true);
       // Hidden rows (is_active false) are left out, as in the customer app.
       // sort_order keeps the website's price-list order; new services go last.
       const { data, error } = await supabase
@@ -80,7 +128,7 @@ const Services = () => {
         .or('is_active.is.null,is_active.eq.true')
         .order('sort_order', { ascending: true, nullsFirst: false });
 
-      if (error) { console.error(error); return; }
+      if (error) throw error;
 
       const organizedData = data.reduce((acc: Record<string, any[]>, item: any) => {
         const { main_category, service_category, service: serviceName, role, price, duration, id, sort_order } = item;
@@ -107,10 +155,30 @@ const Services = () => {
       }, {});
 
       setServicesData(organizedData);
-    } catch (error) {
-      console.error('Error fetching services:', error);
+      setListState('ready');
+    } catch {
+      setListState((state) => (state === 'ready' ? state : 'failed'));
+    }
+  };
+
+  // Without a salon there are no services to ask for, so that's loaded first.
+  const retryLoading = () => {
+    setListState('loading');
+    if (selectedLocationId) void fetchServices();
+    else void refreshLocations();
+  };
+  useRetryOnReturn(listState === 'failed' || (!selectedLocationId && locationsFailed), retryLoading);
+
+  // Runs one save at a time. Returns whether it worked.
+  const saveOnce = async (save: () => Promise<boolean>) => {
+    if (savingRef.current) return false;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      return await save();
     } finally {
-      setLoading(false);
+      savingRef.current = false;
+      setSaving(false);
     }
   };
 
@@ -119,32 +187,71 @@ const Services = () => {
     setShowRolesModal(true);
   };
 
-  const handleAddService = async () => {
-    if (!mainCategory.trim() || !service.trim() || !role.trim()) {
-      Alert.alert('Missing fields', 'Please fill in the category, service name and role.');
+  // The form opens under its button, which is often at the bottom of the screen,
+  // so the page moves to the form. Without that, the tap seemed to do nothing.
+  const openAddForm = () => {
+    if (showAddForm && addFormTop.current !== null) {
+      pageRef.current?.scrollTo({ y: addFormTop.current, animated: true });
       return;
     }
-    try {
-      setLoading(true);
+    addFormTop.current = null;
+    setShowAddForm(true);
+  };
+
+  // Its first service is what saves a new category, so the form opens next.
+  const addCategory = (name: string) => {
+    setNewCategory(name);
+    setSelectedCategory(name);
+    setMainCategory(name);
+    setServiceCategory('');
+    addFormTop.current = null;
+    setShowAddForm(true);
+  };
+
+  const cancelAddForm = () => {
+    setShowAddForm(false);
+    if (!isNewCategoryUnsaved) return;
+    setNewCategory(null);
+    if (selectedCategory === newCategory) setSelectedCategory(savedCategories[0] ?? '');
+    if (mainCategory === newCategory) setMainCategory(savedCategories[0] ?? '');
+  };
+
+  // Moves the page only as the form opens: its place changes again later, when a
+  // service is added above it.
+  const handleAddFormLayout = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
+    if (addFormTop.current === null) {
+      pageRef.current?.scrollTo({ y: layout.y, animated: true });
+    }
+    addFormTop.current = layout.y;
+  };
+
+  const handleAddService = () => {
+    if (!categories.includes(mainCategory)) {
+      Alert.alert('Pick a category', 'Tap one under Main Category, or add a new one with + at the top of the page.');
+      return;
+    }
+    if (!service.trim() || !role.trim()) {
+      Alert.alert('Missing fields', 'Please fill in the service name and role.');
+      return;
+    }
+    if (!isDurationOk(duration) || !isPriceOk(price)) return;
+    void saveOnce(async () => {
       const { error } = await supabase.from('services').insert([{
-        main_category: mainCategory.trim(),
+        main_category: mainCategory,
         service_category: serviceCategory.trim() || null,
         service: service.trim(),
-        price: parsePrice(price),
+        price: readWholeNumber(price),
         role: role.trim(),
-        duration: duration.trim() ? Number(duration) : null,
+        duration: readWholeNumber(duration),
         location_id: selectedLocationId,
       }]);
-      if (error) { Alert.alert('Error', 'Could not add service.'); return; }
+      if (error) { Alert.alert('Could not add the service', getErrorText(error, 'Try again.')); return false; }
       Alert.alert('Success', 'Service added.');
       setService(''); setPrice(''); setRole(''); setDuration(''); setServiceCategory('');
       setShowAddForm(false);
       await fetchServices();
-    } catch (error) {
-      console.error('Error adding service:', error);
-    } finally {
-      setLoading(false);
-    }
+      return true;
+    });
   };
 
   const openEditRole = (roleItem: any, group: any) => {
@@ -160,25 +267,25 @@ const Services = () => {
     setEditModal(true);
   };
 
-  const handleSaveEdit = async () => {
+  const handleSaveEdit = () => {
     if (!editService.trim() || !editRole.trim()) {
       Alert.alert('Missing fields', 'Please fill in the service name and role.');
       return;
     }
-    try {
-      setLoading(true);
+    if (!isDurationOk(editDuration) || !isPriceOk(editPrice)) return;
+    void saveOnce(async () => {
       // This option's own fields
       const { error } = await supabase.from('services').update({
-        price: parsePrice(editPrice),
+        price: readWholeNumber(editPrice),
         role: editRole.trim(),
       }).eq('id', editingId);
-      if (error) { Alert.alert('Error', 'Could not save changes.'); return; }
+      if (error) { Alert.alert('Could not save the changes', getErrorText(error, 'Try again.')); return false; }
       // Name, section and duration are shared by every option of the service
       const groupQuery = supabase.from('services').update({
         service: editService.trim(),
         main_category: editMainCategory,
         service_category: editServiceCategory.trim() || null,
-        duration: editDuration.trim() ? Number(editDuration) : null,
+        duration: readWholeNumber(editDuration),
       })
         .eq('service', editOriginal?.service ?? editService.trim())
         .eq('main_category', editOriginal?.mainCategory ?? editMainCategory)
@@ -186,16 +293,16 @@ const Services = () => {
       const { error: groupError } = editOriginal?.serviceCategory
         ? await groupQuery.eq('service_category', editOriginal.serviceCategory)
         : await groupQuery.is('service_category', null);
-      if (groupError) { Alert.alert('Error', 'Could not save the service name, section or duration.'); return; }
+      if (groupError) {
+        Alert.alert('Could not save the service name, section or duration', getErrorText(groupError, 'Try again.'));
+        return false;
+      }
       // Both sheets close: the options sheet would show the old values.
       setEditModal(false);
       setShowRolesModal(false);
       await fetchServices();
-    } catch (error) {
-      console.error('Error saving edit:', error);
-    } finally {
-      setLoading(false);
-    }
+      return true;
+    });
   };
 
   // Opens the "Delete this price?" pop-up; the delete runs from its red button.
@@ -256,42 +363,57 @@ const Services = () => {
 
   const formatRolePrice = (price: number | null) => (price == null ? 'Price on consultation' : `£${price}`);
 
+  // Returns whether it was added, so the pop-up keeps what was typed if not.
   const handleAddRole = async (group: any, newRole: string, newPrice: string) => {
-    const { data: inserted, error } = await supabase.from('services').insert([{
-      main_category: group.mainCategory,
-      service_category: group.serviceCategory ?? null,
-      service: group.service,
-      role: newRole,
-      price: parsePrice(newPrice),
-      duration: group.duration ?? null,
-      // Right after the service's other options in the list.
-      sort_order: group.sortOrder != null ? group.sortOrder + 1 : null,
-      location_id: selectedLocationId,
-    }]).select('id').single();
-    if (error) { Alert.alert('Error', 'Could not add option.'); return; }
-    await fetchServices();
-    // Refresh the selectedService so the modal reflects the new row. It needs
-    // the real id, or the new option can't be edited or deleted until reopened.
-    setSelectedService((prev: any) => prev ? {
-      ...prev,
-      roles: [...prev.roles, { role: newRole, price: parsePrice(newPrice), id: inserted.id }],
-    } : prev);
+    if (!isPriceOk(newPrice)) return false;
+    const price = readWholeNumber(newPrice) ?? null;
+    return saveOnce(async () => {
+      const { data: inserted, error } = await supabase.from('services').insert([{
+        main_category: group.mainCategory,
+        service_category: group.serviceCategory ?? null,
+        service: group.service,
+        role: newRole,
+        price,
+        duration: group.duration ?? null,
+        // Right after the service's other options in the list.
+        sort_order: group.sortOrder != null ? group.sortOrder + 1 : null,
+        location_id: selectedLocationId,
+      }]).select('id').single();
+      if (error) { Alert.alert('Could not add the option', getErrorText(error, 'Try again.')); return false; }
+      // Refresh the selectedService so the modal reflects the new row. It needs
+      // the real id, or the new option can't be edited or deleted until reopened.
+      setSelectedService((prev: any) => prev ? {
+        ...prev,
+        roles: [...prev.roles, { role: newRole, price, id: inserted.id }],
+      } : prev);
+      await fetchServices();
+      return true;
+    });
   };
 
   // The edit sheet opens on top of the options sheet, inside its Modal: an
   // iPhone drops a pop-up that opens while another is still closing.
   const editServiceModal = (
-    <Modal visible={editModal} transparent animationType="slide" onRequestClose={() => setEditModal(false)}>
-      {/* Scrolls and moves up for the keyboard, so every field can be reached. */}
+    <Modal
+      visible={editModal}
+      transparent
+      animationType="slide"
+      onDismiss={editSheet.onDismiss}
+      onRequestClose={() => setEditModal(false)}
+    >
+      {/* So every field can be reached with the keyboard open: Android shrinks
+          the page, and an iPhone scrolls to the box being typed in. It starts
+          below the clock, so nothing scrolls underneath it. */}
       <KeyboardAvoidingView
-        style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' }}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1, paddingTop: topInset, backgroundColor: 'rgba(0,0,0,0.6)' }}
+        behavior={Platform.OS === 'ios' ? undefined : 'height'}
       >
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end' }}
+        automaticallyAdjustKeyboardInsets
+        contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', paddingTop: 12 }}
       >
-        <View className="bg-card rounded-t-2xl px-5 pt-5 pb-8">
+        <View className="bg-card rounded-t-2xl px-5 pt-5" style={{ paddingBottom: sheetBottom }}>
           <View className="w-10 h-1 bg-field rounded-full self-center mb-5" />
           <Text className="text-ink font-psemibold text-xl mb-4">Edit Service</Text>
 
@@ -318,6 +440,7 @@ const Services = () => {
             placeholder="Duration (minutes)"
             placeholderTextColor="#8A8178"
             keyboardType="numeric"
+            returnKeyType="done"
             className="bg-field text-ink font-pregular rounded-xl px-4 py-3 mb-3"
           />
           <Text className="text-muted font-pregular text-xs mb-1 ml-1">Price (£) · empty shows "Price on consultation"</Text>
@@ -327,6 +450,7 @@ const Services = () => {
             placeholder="Price"
             placeholderTextColor="#8A8178"
             keyboardType="numeric"
+            returnKeyType="done"
             className="bg-field text-ink font-pregular rounded-xl px-4 py-3 mb-3"
           />
           <Text className="text-muted font-pregular text-xs mb-1 ml-1">Role</Text>
@@ -340,17 +464,17 @@ const Services = () => {
 
           <TouchableOpacity
             onPress={handleSaveEdit}
-            disabled={loading}
+            disabled={saving}
             className="bg-ink rounded-xl py-4 items-center mb-3"
           >
-            {loading ? (
+            {saving ? (
               <ActivityIndicator color="#F4F1EC" />
             ) : (
               <Text className="text-cream font-psemibold text-base">Save Changes</Text>
             )}
           </TouchableOpacity>
           <TouchableOpacity onPress={() => setEditModal(false)} className="items-center py-2">
-            <Text className="text-muted font-pregular">Cancel</Text>
+            <Text className="text-danger font-pregular">Cancel</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>
@@ -359,8 +483,20 @@ const Services = () => {
   );
 
   return (
-    <SafeAreaView className="bg-cream flex-1">
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
+    // No bottom edge: the tab bar already leaves room for the phone's bottom
+    // bar, and leaving it twice cut the page off above the tabs.
+    <SafeAreaView edges={['top', 'left', 'right']} className="bg-cream flex-1">
+      {/* Keeps the Add New Service boxes above the keyboard: Android shrinks
+          the page, and an iPhone scrolls it to the box being typed in. */}
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? undefined : 'height'}>
+      <ScrollView
+        ref={pageRef}
+        onLayout={keepBoxInView}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: 40 }}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+      >
 
         {/* Header */}
         {/* Kept compact so the services start in the top half of a small phone. */}
@@ -422,7 +558,7 @@ const Services = () => {
                 onPress={() => setLocationPickerVisible(false)}
                 style={{ padding: 16, alignItems: 'center' }}
               >
-                <Text style={{ color: '#8A8178', fontFamily: 'DMSans-Regular', fontSize: 14 }}>Cancel</Text>
+                <Text style={{ color: '#B3261E', fontFamily: 'DMSans-Regular', fontSize: 14 }}>Cancel</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -431,7 +567,9 @@ const Services = () => {
         {/* Divider */}
         <View className="h-px bg-field mx-4 mb-4" />
 
-        {loading ? (
+        {listState === 'failed' || (!selectedLocationId && locationsFailed) ? (
+          <LoadProblem title="Your services couldn't be loaded" onRetry={retryLoading} />
+        ) : listState === 'loading' ? (
           <View className="py-20 items-center">
             <ActivityIndicator size="large" color="#1A1817" />
           </View>
@@ -439,36 +577,46 @@ const Services = () => {
           <>
             {/* Category Selector */}
             <CategorySelector
-              servicesData={servicesData}
+              categories={categories}
               selectedCategory={selectedCategory}
               setSelectedCategory={setSelectedCategory}
+              onAddCategory={() => setNamingCategory(true)}
             />
 
             {/* Service List */}
-            <ServiceList
-              servicesData={servicesData}
-              selectedCategory={selectedCategory}
-              handleDetails={handleDetails}
-              handleDeleteService={handleDeleteService}
-            />
+            {isNewCategoryUnsaved && selectedCategory === newCategory ? (
+              <View className="px-4 py-10 items-center">
+                <Text className="text-muted font-pregular text-sm text-center">
+                  "{newCategory}" will be saved when you add its first service.
+                </Text>
+              </View>
+            ) : (
+              <ServiceList
+                servicesData={servicesData}
+                selectedCategory={selectedCategory}
+                handleDetails={handleDetails}
+                handleDeleteService={handleDeleteService}
+              />
+            )}
+
+            {/* Add Service Button */}
+            <TouchableOpacity
+              onPress={openAddForm}
+              className="mx-4 mt-6 bg-ink rounded-xl py-4 flex-row items-center justify-center"
+            >
+              <Image source={icons.plus} className="w-5 h-5 mr-2" tintColor="#F4F1EC" resizeMode="contain" />
+              <Text className="text-cream font-psemibold text-base">Add New Service</Text>
+            </TouchableOpacity>
           </>
         )}
 
-        {/* Add Service Button */}
-        <TouchableOpacity
-          onPress={() => setShowAddForm(true)}
-          className="mx-4 mt-6 bg-ink rounded-xl py-4 flex-row items-center justify-center"
-        >
-          <Image source={icons.plus} className="w-5 h-5 mr-2" tintColor="#F4F1EC" resizeMode="contain" />
-          <Text className="text-cream font-psemibold text-base">Add New Service</Text>
-        </TouchableOpacity>
-
         {/* Add Service Form */}
         {showAddForm && (
+          <View onLayout={handleAddFormLayout}>
           <AddServiceForm
             mainCategory={mainCategory}
             setMainCategory={setMainCategory}
-            existingCategories={Object.keys(servicesData)}
+            existingCategories={categories}
             serviceCategory={serviceCategory}
             setServiceCategory={setServiceCategory}
             existingSections={[...new Set((servicesData[mainCategory] ?? []).map((g: any) => g.serviceCategory).filter(Boolean))] as string[]}
@@ -481,18 +629,28 @@ const Services = () => {
             setRole={setRole}
             setDuration={setDuration}
             handleAddService={handleAddService}
-            setShowAddForm={setShowAddForm}
+            adding={saving}
+            onCancel={cancelAddForm}
           />
+          </View>
         )}
+
+        <NewCategoryModal
+          visible={namingCategory}
+          categories={categories}
+          onAdd={addCategory}
+          onClose={() => setNamingCategory(false)}
+        />
 
         {/* Roles Modal */}
         <RolesModal
           selectedService={selectedService}
-          showRolesModal={showRolesModal}
+          showRolesModal={showRolesModal || editSheet.isShowing || deletePricePopUp.isShowing}
           setShowRolesModal={setShowRolesModal}
           handleDeleteRole={handleDeleteRole}
           handleEditRole={openEditRole}
           handleAddRole={handleAddRole}
+          adding={saving}
         >
           {/* Inside the sheet's own Modal, so it shows on top of the sheet. */}
           <ConfirmModal
@@ -510,6 +668,7 @@ const Services = () => {
             errorText={deleteError}
             onConfirm={() => void confirmDeleteRole()}
             onCancel={() => setPendingRoleDelete(null)}
+            onDismiss={deletePricePopUp.onDismiss}
           />
           {editServiceModal}
         </RolesModal>
@@ -532,6 +691,7 @@ const Services = () => {
         />
 
       </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 };

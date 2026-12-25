@@ -1,5 +1,5 @@
 import { View, Text, ScrollView, Image, AppState, Alert, KeyboardAvoidingView, Platform } from 'react-native'
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { images } from '../../constants'
 import FormField from '../../components/FormField'
@@ -7,6 +7,9 @@ import CustomButton from '../../components/CustomButton'
 import PrivacyLink from '../../components/PrivacyLink'
 import { router } from 'expo-router'
 import { supabase } from '../../lib/supabase'
+import { getErrorText } from '../../lib/errors'
+import { getStaffCode } from '../../lib/staff'
+import { useBoxInView } from '../../lib/useBoxInView'
 import SalonLogo from '../../components/SalonLogo';
 
 
@@ -18,6 +21,8 @@ const SignIn = () => {
   })
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const pageRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const keepBoxInView = useBoxInView(pageRef);
 
   useEffect(() => {
     const handleAppStateChange = (nextAppState: string) => {
@@ -46,23 +51,29 @@ const SignIn = () => {
       const adminCodeInt = parseInt(form.adminCode, 10);
 
       const { data: { session }, error } = await supabase.auth.signInWithPassword({
-        email: form.email,
+        // Phone keyboards often add a space after a suggested email address.
+        email: form.email.trim(),
         password: form.password,
       });
 
       if (error) {
-        Alert.alert('Sign in failed', error.message);
+        Alert.alert('Sign in failed', getErrorText(error, 'Try again.'));
         return;
       }
 
       if (session) {
-        const { data, error: profileError } = await supabase
-          .from('profiles')
-          .select('admin_code')
-          .eq('id', session.user.id)
-          .single();
+        let staffCode: number | null;
 
-        if (profileError || !data || data.admin_code !== adminCodeInt) {
+        try {
+          staffCode = await getStaffCode(session.user.id);
+        } catch {
+          // The code couldn't be checked, which doesn't make it wrong.
+          await supabase.auth.signOut();
+          Alert.alert('Sign in failed', 'Could not check your admin code. Please try again.');
+          return;
+        }
+
+        if (staffCode === null || staffCode !== adminCodeInt) {
           await supabase.auth.signOut();
           Alert.alert('Access denied', 'Invalid admin code. Please try again.');
           return;
@@ -77,11 +88,17 @@ const SignIn = () => {
 
   return (
     <SafeAreaView className="bg-cream flex-1">
-      {/* Shrinks the form to the space above the keyboard, so the password
-          field and Sign In button can be scrolled to instead of hiding
-          behind it. Same setup as the chat in book.tsx. */}
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-      <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
+      {/* Keeps the password field and Sign In button from hiding behind the
+          keyboard: Android shrinks the form to the space above it, and an
+          iPhone scrolls to the box being typed in. */}
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? undefined : 'height'}>
+      <ScrollView
+        ref={pageRef}
+        onLayout={keepBoxInView}
+        contentContainerStyle={{ flexGrow: 1 }}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+      >
         <View className="flex-1 justify-center px-6 py-12">
 
           {/* Logo */}

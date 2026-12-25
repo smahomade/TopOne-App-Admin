@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 
 type LocationOption = {
@@ -10,6 +10,9 @@ type LocationContextType = {
   selectedLocationId: string | null;
   selectedLocationName: string;
   locations: LocationOption[];
+  // The last try at loading the salons failed. With none loaded before, pages
+  // have no salon to show anything for.
+  locationsFailed: boolean;
   setSelectedLocation: (id: string, name: string) => void;
   refreshLocations: () => Promise<void>;
 };
@@ -18,42 +21,42 @@ const LocationContext = createContext<LocationContextType>({
   selectedLocationId: null,
   selectedLocationName: '',
   locations: [],
+  locationsFailed: false,
   setSelectedLocation: () => {},
   refreshLocations: async () => {},
 });
 
 export const LocationProvider = ({ children }: { children: React.ReactNode }) => {
-  const [selectedLocationId, setSelectedLocationId] = useState<string | null>(null);
-  const [selectedLocationName, setSelectedLocationName] = useState('');
+  const [chosenId, setChosenId] = useState<string | null>(null);
   const [locations, setLocations] = useState<LocationOption[]>([]);
-  const initializedRef = useRef(false);
+  const [locationsFailed, setLocationsFailed] = useState(false);
+  // The first salon until staff choose one, or if the chosen one is deleted.
+  const selected = locations.find((location) => location.id === chosenId) ?? locations[0] ?? null;
 
   useEffect(() => {
     fetchLocations();
   }, []);
 
   const fetchLocations = async () => {
+    setLocationsFailed(false);
     const { data, error } = await supabase
       .from('locations')
       .select('id, name')
       .order('sort_order', { ascending: true });
-    if (error || !data || data.length === 0) return;
-    setLocations(data);
-    if (!initializedRef.current) {
-      initializedRef.current = true;
-      setSelectedLocationId(data[0].id);
-      setSelectedLocationName(data[0].name);
-    }
-  };
-
-  const setSelectedLocation = (id: string, name: string) => {
-    setSelectedLocationId(id);
-    setSelectedLocationName(name);
+    setLocationsFailed(!!error);
+    if (!error) setLocations(data ?? []);
   };
 
   return (
     <LocationContext.Provider
-      value={{ selectedLocationId, selectedLocationName, locations, setSelectedLocation, refreshLocations: fetchLocations }}
+      value={{
+        selectedLocationId: selected?.id ?? null,
+        selectedLocationName: selected?.name ?? '',
+        locations,
+        locationsFailed,
+        setSelectedLocation: (id) => setChosenId(id),
+        refreshLocations: fetchLocations,
+      }}
     >
       {children}
     </LocationContext.Provider>

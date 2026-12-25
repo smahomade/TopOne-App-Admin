@@ -1,6 +1,7 @@
 ﻿import React, { useState } from 'react'
-import { Alert, View, Text, TextInput, TouchableOpacity, ActivityIndicator, AppState } from 'react-native'
+import { Alert, ScrollView, View, Text, TextInput, TouchableOpacity, ActivityIndicator, AppState } from 'react-native'
 import { supabase } from '../lib/supabase'
+import { getErrorText } from '../lib/errors'
 import { getStaffCode } from '../lib/staff'
 import PrivacyLink from './PrivacyLink'
 
@@ -25,12 +26,13 @@ export default function Auth() {
     }
     setLoading(true);
     const { data, error } = await supabase.auth.signInWithPassword({
-      email: email,
+      // Phone keyboards often add a space after a suggested email address.
+      email: email.trim(),
       password: password,
     });
 
     if (error) {
-      Alert.alert(error.message);
+      Alert.alert('Sign in failed', getErrorText(error, 'Try again.'));
     } else if (data.user) {
       // Check the code against the profile; never write it. Staff codes are
       // set in the Supabase dashboard and the database blocks app changes.
@@ -51,7 +53,12 @@ export default function Auth() {
   const inputClass = "bg-field text-ink font-pregular rounded-xl px-4 py-3 mb-1";
 
   return (
-    <View className="px-5 pt-6">
+    // An iPhone scrolls to the box being typed in, above the keyboard.
+    <ScrollView
+      contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 24, paddingBottom: 24 }}
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
+    >
       <Text className="text-ink font-display text-[28px] mb-8 text-center">Log In</Text>
 
       <Text className="text-muted font-pregular text-sm mb-1">Auth Code</Text>
@@ -61,6 +68,8 @@ export default function Auth() {
         placeholder="Enter auth code"
         placeholderTextColor="#8A8178"
         keyboardType="numeric"
+        returnKeyType="done"
+        secureTextEntry
         autoCapitalize="none"
         className={inputClass}
         style={{ color: '#1A1817' }}
@@ -104,6 +113,6 @@ export default function Auth() {
       </TouchableOpacity>
 
       <PrivacyLink containerStyles="mt-4" />
-    </View>
+    </ScrollView>
   );
 }

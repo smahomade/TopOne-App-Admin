@@ -15,11 +15,20 @@ import {
   Platform,
   useWindowDimensions,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
+import { CENTRED, type Cover } from '../../lib/cover';
 import { supabase } from '../../lib/supabase';
+import { getErrorText } from '../../lib/errors';
+import { readPhoto } from '../../lib/photo';
+import { useRetryOnReturn } from '../../lib/useRetryOnReturn';
+import { useSheetBottom } from '../../lib/useSheetBottom';
+import { useStillShowing } from '../../lib/useStillShowing';
 import { icons, images } from '../../constants';
 import ConfirmModal from '../../components/ConfirmModal';
+import CoverEditor from '../../components/CoverEditor';
+import CoverPhoto from '../../components/CoverPhoto';
+import LoadProblem from '../../components/LoadProblem';
 import SalonLogo from '../../components/SalonLogo';
 
 const BUCKET = 'collection';
@@ -37,6 +46,10 @@ type CollectionEntry = {
   show_captions: boolean;
   // This image's own line of text. Empty means the customer app shows "year · subtitle".
   caption: string | null;
+  // Only set on the image staff chose as its bundle's cover (see lib/cover.ts).
+  cover_zoom: number | null;
+  cover_x: number | null;
+  cover_y: number | null;
 };
 
 type YearGroup = {
@@ -53,7 +66,19 @@ type YearGroup = {
 const getGroupKey = (group: { title?: string | null; year?: string | number | null }) =>
   group.title?.trim() || String(group.year ?? '');
 
+// A bundle's cover is the image staff chose for it, or else its first one.
+const getCover = (entries: CollectionEntry[]) => {
+  const chosen = entries.find((entry) => entry.cover_zoom != null);
+  const cover: Cover | null = chosen
+    ? { zoom: chosen.cover_zoom ?? CENTRED.zoom, x: chosen.cover_x ?? CENTRED.x, y: chosen.cover_y ?? CENTRED.y }
+    : null;
+  return { photo: chosen ?? entries[0], cover };
+};
+
 const CATEGORIES = ['mens', 'ladies'];
+
+// The database only keeps a whole number.
+const isYear = (text: string) => /^\d{4}$/.test(text.trim());
 
 const Collections = () => {
   // Read the width on every render, so the photo grid resizes when an iPad
@@ -61,9 +86,12 @@ const Collections = () => {
   // photo's margins.
   const { width: windowWidth } = useWindowDimensions();
   const detailColWidth = (windowWidth - 48) / 2;
+  const { top: topInset } = useSafeAreaInsets();
+  const sheetBottom = useSheetBottom();
 
   const [entries, setEntries] = useState<CollectionEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   // Detail modal
   const [detailGroup, setDetailGroup] = useState<YearGroup | null>(null);
@@ -107,6 +135,15 @@ const Collections = () => {
   const [removingImage, setRemovingImage] = useState(false);
   const [removeImageError, setRemoveImageError] = useState<string | null>(null);
 
+  // What's underneath has to close after these: the open bundle once its last
+  // image is removed, and the Edit Bundle sheet once the bundle is deleted.
+  const removeImagePopUp = useStillShowing(!!pendingRemoval);
+  const deleteBundlePopUp = useStillShowing(confirmDeleteBundle);
+
+  // Cover photo
+  const [coverKey, setCoverKey] = useState<string | null>(null);
+  const [coverSaving, setCoverSaving] = useState(false);
+
   // Edit individual image
   const [editImageId, setEditImageId] = useState<string | null>(null);
   const [editImageUri, setEditImageUri] = useState<string | null>(null);
@@ -119,22 +156,18 @@ const Collections = () => {
 
   const fetchEntries = async () => {
     setLoading(true);
-    try {
-      const { data, error } = await supabase
-        .from('collections')
-        .select('id, year, title, subtitle, category, image_url, sort_order, show_year, show_captions, caption')
-        .order('year', { ascending: false })
-        // Same order inside a bundle as the customer app, so the cover matches.
-        .order('created_at', { ascending: true });
+    const { data, error } = await supabase
+      .from('collections')
+      .select('id, year, title, subtitle, category, image_url, sort_order, show_year, show_captions, caption, cover_zoom, cover_x, cover_y')
+      .order('year', { ascending: false })
+      // Same order inside a bundle as the customer app, so the cover matches.
+      .order('created_at', { ascending: true });
 
-      if (error) throw error;
-      setEntries(data ?? []);
-    } catch (err: any) {
-      console.error('Error fetching collections:', err.message);
-    } finally {
-      setLoading(false);
-    }
+    setLoadFailed(!!error);
+    if (!error) setEntries(data ?? []);
+    setLoading(false);
   };
+  useRetryOnReturn(loadFailed, fetchEntries);
 
   // Group entries by title
   const yearGroups = useMemo<YearGroup[]>(() => {
@@ -169,11 +202,8 @@ const Collections = () => {
 
   const pickImage = async (onPick: (uri: string) => void) => {
     try {
-      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) {
-        Alert.alert('Permission required', 'Please allow access to your photo library.');
-        return;
-      }
+      // No need to ask for access to all their photos: the phone's own picker
+      // only hands over the one that's chosen.
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
         allowsEditing: true,
@@ -207,18 +237,17 @@ const Collections = () => {
 
       setBucketImages(images);
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Could not load bucket images.');
+      Alert.alert("Couldn't load the uploads", getErrorText(err, 'Try again.'));
       setBucketModal(false);
     } finally {
       setLoadingBucket(false);
     }
   };
 
-  const uploadImage = async (localUri: string, year: string) => {    const fileName = `${year}/${Date.now()}.jpg`;
-    const response = await fetch(localUri);
-    // The photo's bytes, as Supabase asks for on phones: a Blob upload can
-    // arrive empty or fail outright from an iPhone.
-    const fileData = await response.arrayBuffer();
+  const uploadImage = async (localUri: string, year: string) => {
+    // Not in a folder: "Choose from uploads" only lists the ones at the top.
+    const fileName = `${year}-${Date.now()}.jpg`;
+    const fileData = await readPhoto(localUri);
     const { error } = await supabase.storage
       .from(BUCKET)
       .upload(fileName, fileData, { contentType: 'image/jpeg', upsert: true });
@@ -228,6 +257,7 @@ const Collections = () => {
 
   const handleAdd = async () => {
     if (!(newYear ?? '').trim()) return Alert.alert('Year required', 'Please enter a collection year.');
+    if (!isYear(newYear)) return Alert.alert('Check the year', 'Type it like 2025.');
     if (!newTitle.trim()) return Alert.alert('Title required', 'Please enter a title.');
     if (!newImageUri) return Alert.alert('Image required', 'Please select an image.');
 
@@ -260,6 +290,9 @@ const Collections = () => {
         show_year: true,
         show_captions,
         caption: null,
+        cover_zoom: null,
+        cover_x: null,
+        cover_y: null,
       };
       setEntries(prev => [...prev, newEntry]);
       if (detailGroup) {
@@ -271,10 +304,17 @@ const Collections = () => {
       setNewCategory('mens'); setNewImageUri(null); setShowNewYearInput(false); setLockedYear(null); setLockedTitle(null);
       fetchEntries(); // background refresh to get real id and sort_order
     } catch (err: any) {
-      Alert.alert('Upload failed', err?.message || 'Could not add image.');
+      Alert.alert('Upload failed', getErrorText(err, 'Could not add image.'));
     } finally {
       setAdding(false);
     }
+  };
+
+  const closeAdd = () => {
+    if (adding) return;
+    setAddModal(false);
+    setNewYear(''); setNewTitle(''); setNewSubtitle('');
+    setNewCategory('mens'); setNewImageUri(null); setShowNewYearInput(false); setLockedYear(null); setLockedTitle(null);
   };
 
   // Opens the "Remove image?" pop-up for this image.
@@ -296,7 +336,7 @@ const Collections = () => {
     try {
       const { error } = await supabase.from('collections').delete().eq('id', id);
       if (error) {
-        setRemoveImageError(`Couldn't remove it: ${error.message}`);
+        setRemoveImageError(`Couldn't remove it. ${getErrorText(error, 'Try again.')}`);
         return;
       }
       setEntries(prev => prev.filter(e => e.id !== id));
@@ -325,10 +365,17 @@ const Collections = () => {
   const handleSaveBundle = async () => {
     if (!editingBundle) return;
     if (!editBundleTitle.trim()) return Alert.alert('Title required', 'Please enter a collection title.');
+    // A hidden year can't be typed in, so it's left as it was.
+    if (editBundleShowYear && !isYear(editBundleYear)) {
+      return Alert.alert('Check the year', 'Type it like 2025, or tap "Shown" to hide it from customers.');
+    }
+    if (!/^\d{0,4}$/.test(editBundleSortOrder.trim())) {
+      return Alert.alert('Check the sort order', 'Type a whole number, like 2.');
+    }
     setEditBundleSaving(true);
     try {
       const updates: Record<string, any> = {
-        year: String(editBundleYear ?? '').trim(),
+        year: editBundleYear.trim() || null,
         title: editBundleTitle.trim(),
         subtitle: editBundleSubtitle.trim(),
         sort_order: editBundleSortOrder.trim() !== '' ? Number(editBundleSortOrder) : 0,
@@ -342,11 +389,11 @@ const Collections = () => {
       if (error) throw error;
       setEditBundleModal(false);
       if (detailGroup?.year === editingBundle.year) {
-        setDetailGroup(prev => prev ? { ...prev, year: updates.year, title: updates.title, subtitle: updates.subtitle, show_captions: updates.show_captions } : prev);
+        setDetailGroup(prev => prev ? { ...prev, year: updates.year ?? '', title: updates.title, subtitle: updates.subtitle, show_captions: updates.show_captions } : prev);
       }
       await fetchEntries();
     } catch (err: any) {
-      Alert.alert('Save failed', err?.message || 'Could not update bundle.');
+      Alert.alert('Save failed', getErrorText(err, 'Could not update bundle.'));
     } finally {
       setEditBundleSaving(false);
     }
@@ -369,7 +416,7 @@ const Collections = () => {
         : supabase.from('collections').delete().eq('year', editingBundle.year);
       const { error } = await deleteQ;
       if (error) {
-        setDeleteBundleError(`Couldn't delete it: ${error.message}`);
+        setDeleteBundleError(`Couldn't delete it. ${getErrorText(error, 'Try again.')}`);
         return;
       }
       setConfirmDeleteBundle(false);
@@ -378,6 +425,38 @@ const Collections = () => {
       await fetchEntries();
     } finally {
       setDeletingBundle(false);
+    }
+  };
+
+  const coverGroup = yearGroups.find(g => getGroupKey(g) === coverKey);
+  const currentCover = coverGroup && getCover(coverGroup.entries);
+
+  const handleSaveCover = async (photoId: string, { zoom, x, y }: Cover) => {
+    if (!coverGroup) return;
+    setCoverSaving(true);
+    try {
+      const { error } = await supabase
+        .from('collections')
+        .update({ cover_zoom: zoom, cover_x: x, cover_y: y })
+        .eq('id', photoId);
+      if (error) throw error;
+      // Then the old cover stops being one. Asked of all the others, in case
+      // someone else has changed the cover since this page loaded.
+      const others = coverGroup.entries.filter(e => e.id !== photoId).map(e => e.id);
+      if (others.length > 0) {
+        const { error: othersError } = await supabase
+          .from('collections')
+          .update({ cover_zoom: null, cover_x: null, cover_y: null })
+          .in('id', others)
+          .not('cover_zoom', 'is', null);
+        if (othersError) throw othersError;
+      }
+      await fetchEntries();
+      setCoverKey(null);
+    } catch (err: any) {
+      Alert.alert('Save failed', getErrorText(err, 'Could not update the cover.'));
+    } finally {
+      setCoverSaving(false);
     }
   };
 
@@ -412,6 +491,10 @@ const Collections = () => {
         updates.image_url = editImageUri.startsWith('http')
           ? editImageUri
           : await uploadImage(editImageUri, editingImageEntry?.year ?? 'misc');
+        // The zoom and position were for the picture that was here before.
+        if (editingImageEntry?.cover_zoom != null) {
+          Object.assign(updates, { cover_zoom: CENTRED.zoom, cover_x: CENTRED.x, cover_y: CENTRED.y });
+        }
       }
       if (editImageCaptionChanged) {
         updates.caption = editImageCaption.trim() || null;
@@ -425,24 +508,16 @@ const Collections = () => {
       } : prev);
       closeEditImage();
     } catch (err: any) {
-      Alert.alert('Save failed', err?.message || 'Could not update image.');
+      Alert.alert('Save failed', getErrorText(err, 'Could not update image.'));
     } finally {
       setEditImageSaving(false);
     }
   };
 
   // ─── Year Card ───────────────────────────────────────────────
-  const renderYearCard = ({ item }: { item: YearGroup }) => (
-    <TouchableOpacity
-      onPress={() => setDetailGroup(item)}
-      activeOpacity={0.85}
-      style={styles.yearBundleCard}
-    >
-      <Image
-        source={{ uri: item.entries[0]?.image_url }}
-        style={styles.yearBundleImage}
-        resizeMode="cover"
-      />
+  // What's on top of the photo, here and in the Cover Photo sheet.
+  const renderCardText = (item: YearGroup) => (
+    <>
       <View style={styles.yearBundleOverlay} />
       <View style={styles.yearBundleContent}>
         <Text style={styles.yearBundleTitle}>{item.title || item.year}</Text>
@@ -458,24 +533,58 @@ const Collections = () => {
           <Text style={styles.yearBundleHint}>  ·  Tap to open</Text>
         </Text>
       </View>
-      <TouchableOpacity
-        onPress={() => openEditBundle(item)}
-        style={{ position: 'absolute', top: 12, right: 12, backgroundColor: 'rgba(244, 241, 236, 0.92)', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5, flexDirection: 'row', alignItems: 'center', gap: 4 }}
-      >
-        <Image source={icons.upload} style={{ width: 12, height: 12 }} tintColor="#1A1817" resizeMode="contain" />
-        <Text style={{ color: '#1A1817', fontSize: 12, fontFamily: 'DMSans-Regular' }}>Edit</Text>
-      </TouchableOpacity>
-    </TouchableOpacity>
+    </>
   );
+
+  const renderYearCard = ({ item }: { item: YearGroup }) => {
+    const { photo, cover } = getCover(item.entries);
+
+    return (
+      <View style={styles.yearBundleCard}>
+        <TouchableOpacity
+          onPress={() => setDetailGroup(item)}
+          activeOpacity={0.85}
+          style={StyleSheet.absoluteFill}
+        >
+          <CoverPhoto key={photo.image_url} uri={photo.image_url} cover={cover} />
+          {renderCardText(item)}
+        </TouchableOpacity>
+        {/* Next to the card's button, not in it, or a screen reader can't reach them. */}
+        <View style={styles.yearBundleButtons}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={`Change the cover of ${item.title || item.year}`}
+            onPress={() => setCoverKey(getGroupKey(item))}
+            style={styles.yearBundleButton}
+          >
+            {/* A little picture: there's no icon for one. */}
+            <View style={styles.coverIcon}>
+              <View style={styles.coverIconSun} />
+            </View>
+            <Text style={styles.yearBundleButtonText}>Cover</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={`Edit ${item.title || item.year}`}
+            onPress={() => openEditBundle(item)}
+            style={styles.yearBundleButton}
+          >
+            <Image source={icons.upload} style={{ width: 12, height: 12 }} tintColor="#1A1817" resizeMode="contain" />
+            <Text style={styles.yearBundleButtonText}>Edit</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  };
 
   // An iPhone only shows a pop-up on top of another one when it is rendered
   // inside it; as a sibling it silently never appears and the screen seems
   // frozen. So "Choose from uploads" sits inside the Add and Edit image
   // sheets, and those sit inside the open bundle when one is open.
   const bucketPickerModal = (
-    <Modal visible={bucketModal} transparent animationType="slide">
+    <Modal visible={bucketModal} transparent animationType="slide" onRequestClose={() => setBucketModal(false)}>
       <View className="flex-1 justify-end" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
-        <View className="bg-card rounded-t-2xl px-5 pt-5 pb-8" style={{ maxHeight: '75%' }}>
+        <View className="bg-card rounded-t-2xl px-5 pt-5" style={{ maxHeight: '75%', paddingBottom: sheetBottom }}>
           <View className="w-10 h-1 bg-field rounded-full self-center mb-5" />
           <Text className="text-ink font-psemibold text-xl mb-4">Choose from uploads</Text>
 
@@ -490,9 +599,11 @@ const Collections = () => {
           ) : (
             <ScrollView showsVerticalScrollIndicator={false}>
               <View className="flex-row flex-wrap">
-                {bucketImages.map((img) => (
+                {bucketImages.map((img, index) => (
                   <TouchableOpacity
                     key={img.name}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Picture ${index + 1}`}
                     onPress={() => {
                       bucketOnPick?.(img.url);
                       setBucketModal(false);
@@ -516,7 +627,7 @@ const Collections = () => {
             onPress={() => setBucketModal(false)}
             className="items-center py-3 mt-3"
           >
-            <Text className="text-muted font-pregular">Cancel</Text>
+            <Text className="text-danger font-pregular">Cancel</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -524,13 +635,20 @@ const Collections = () => {
   );
 
   const addImageModal = (
-    <Modal visible={addModal} transparent animationType="slide">
-      <View className="flex-1 justify-end" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
+    <Modal visible={addModal} transparent animationType="slide" onRequestClose={closeAdd}>
+      {/* So every box can be reached with the keyboard open: Android shrinks the
+          pop-up, and an iPhone scrolls to the box being typed in. It starts
+          below the clock, so nothing scrolls underneath it. */}
+      <KeyboardAvoidingView
+        style={{ flex: 1, paddingTop: topInset, backgroundColor: 'rgba(0,0,0,0.6)' }}
+        behavior={Platform.OS === 'ios' ? undefined : 'height'}
+      >
         <ScrollView
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end' }}
+          automaticallyAdjustKeyboardInsets
+          contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', paddingTop: 12 }}
         >
-          <View className="bg-card rounded-t-2xl px-5 pt-5 pb-8">
+          <View className="bg-card rounded-t-2xl px-5 pt-5" style={{ paddingBottom: sheetBottom }}>
             <View className="w-10 h-1 bg-field rounded-full self-center mb-5" />
             <Text className="text-ink font-psemibold text-xl mb-4">Add Collection Image</Text>
 
@@ -543,9 +661,9 @@ const Collections = () => {
               {newImageUri ? (
                 <>
                   <Image source={{ uri: newImageUri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
-                  <View className="absolute inset-0 items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,0.35)' }}>
+                  <View className="items-center justify-center" style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.35)' }}>
                     <Image source={icons.upload} className="w-6 h-6 mb-1" tintColor="#fff" resizeMode="contain" />
-                    <Text className="text-ink font-pregular text-sm">Tap to change</Text>
+                    <Text className="text-white font-pregular text-sm">Tap to change</Text>
                   </View>
                 </>
               ) : (
@@ -575,6 +693,19 @@ const Collections = () => {
               <>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-3">
                   <View className="flex-row">
+                    {/* First, or it's hidden past the edge once there are a few. */}
+                    <TouchableOpacity
+                      onPress={() => { setShowNewYearInput(true); setNewTitle(''); setNewYear(''); }}
+                      className="py-2 px-4 rounded-xl mr-2 items-center justify-center"
+                      style={{ backgroundColor: showNewYearInput ? '#1A1817' : '#EDE8E1' }}
+                    >
+                      <Text
+                        className="font-psemibold text-sm"
+                        style={{ color: showNewYearInput ? '#F4F1EC' : '#6B635A' }}
+                      >
+                        + New
+                      </Text>
+                    </TouchableOpacity>
                     {yearGroups.map((g) => {
                       const label = g.title || g.year;
                       const selected = newTitle === g.title && !!g.title && !showNewYearInput;
@@ -594,18 +725,6 @@ const Collections = () => {
                         </TouchableOpacity>
                       );
                     })}
-                    <TouchableOpacity
-                      onPress={() => { setShowNewYearInput(true); setNewTitle(''); setNewYear(''); }}
-                      className="py-2 px-4 rounded-xl items-center justify-center"
-                      style={{ backgroundColor: showNewYearInput ? '#1A1817' : '#EDE8E1' }}
-                    >
-                      <Text
-                        className="font-psemibold text-sm"
-                        style={{ color: showNewYearInput ? '#F4F1EC' : '#6B635A' }}
-                      >
-                        + New
-                      </Text>
-                    </TouchableOpacity>
                   </View>
                 </ScrollView>
                 {showNewYearInput && (
@@ -623,6 +742,7 @@ const Collections = () => {
                       placeholder="Year (e.g. 2025)"
                       placeholderTextColor="#8A8178"
                       keyboardType="numeric"
+                      returnKeyType="done"
                       className="bg-field text-ink font-pregular rounded-xl px-4 py-3 mb-3"
                     />
                   </>
@@ -670,32 +790,26 @@ const Collections = () => {
               )}
             </TouchableOpacity>
 
-            <TouchableOpacity
-              onPress={() => {
-                setAddModal(false);
-                setNewYear(''); setNewTitle(''); setNewSubtitle('');
-                setNewCategory('mens'); setNewImageUri(null); setShowNewYearInput(false); setLockedYear(null); setLockedTitle(null);
-              }}
-              className="items-center py-2"
-            >
-              <Text className="text-muted font-pregular">Cancel</Text>
+            <TouchableOpacity onPress={closeAdd} className="items-center py-2">
+              <Text className="text-danger font-pregular">Cancel</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>
-      </View>
+      </KeyboardAvoidingView>
       {bucketPickerModal}
     </Modal>
   );
 
   const editImageModal = editImageId === null ? null : (
     <Modal visible={true} transparent animationType="slide" onRequestClose={closeEditImage}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? undefined : 'height'}>
       <View className="flex-1 justify-end" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
         <View className="bg-card rounded-t-2xl" style={{ maxHeight: '92%' }}>
         <ScrollView
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: 32 }}
+          contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: sheetBottom }}
         >
           <View className="w-10 h-1 bg-field rounded-full self-center mb-5" />
           <Text className="text-ink font-psemibold text-xl mb-4">
@@ -712,9 +826,9 @@ const Collections = () => {
               style={{ width: '100%', height: '100%' }}
               resizeMode="cover"
             />
-            <View className="absolute inset-0 items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,0.45)' }}>
+            <View className="items-center justify-center" style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.45)' }}>
               <Image source={icons.upload} className="w-6 h-6 mb-1" tintColor="#fff" resizeMode="contain" />
-              <Text className="text-ink font-pregular text-sm">{editImageUri ? 'Tap to change' : 'Tap to replace'}</Text>
+              <Text className="text-white font-pregular text-sm">{editImageUri ? 'Tap to change' : 'Tap to replace'}</Text>
             </View>
           </TouchableOpacity>
 
@@ -762,7 +876,7 @@ const Collections = () => {
             onPress={closeEditImage}
             className="items-center py-2"
           >
-            <Text className="text-muted font-pregular">Cancel</Text>
+            <Text className="text-danger font-pregular">Cancel</Text>
           </TouchableOpacity>
         </ScrollView>
         </View>
@@ -773,10 +887,17 @@ const Collections = () => {
   );
 
   return (
-    <SafeAreaView className="bg-cream flex-1">
-      {loading ? (
+    // No bottom edge: the tab bar already leaves room for the phone's bottom
+    // bar, and leaving it twice cut the page off above the tabs.
+    <SafeAreaView edges={['top', 'left', 'right']} className="bg-cream flex-1">
+      {/* A list that's already here stays while it refreshes. */}
+      {loading && entries.length === 0 ? (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
           <ActivityIndicator size="large" color="#1A1817" />
+        </View>
+      ) : loadFailed && entries.length === 0 ? (
+        <View style={{ flex: 1, justifyContent: 'center' }}>
+          <LoadProblem title="Your collections couldn't be loaded" onRetry={fetchEntries} />
         </View>
       ) : (
         <FlatList
@@ -796,21 +917,28 @@ const Collections = () => {
           }
           ListHeaderComponent={
             <View style={{ paddingTop: 8, paddingBottom: 4 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-                <View>
-                  <Text style={{ color: '#6B635A', fontSize: 13, fontFamily: 'DMSans-Regular' }}>Collection</Text>
-                  <Text style={{ color: '#1A1817', fontSize: 28, fontFamily: 'PlayfairDisplay-SemiBold', marginTop: 2 }}>Collections</Text>
-                </View>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                  <SalonLogo style={{ width: 120, height: 52 }} resizeMode="contain"
-                  />
-                  <TouchableOpacity
-                    onPress={() => setAddModal(true)}
-                    style={{ backgroundColor: '#1A1817', borderRadius: 999, width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}
-                  >
-                    <Image source={icons.plus} style={{ width: 20, height: 20 }} tintColor="#F4F1EC" resizeMode="contain" />
-                  </TouchableOpacity>
-                </View>
+              {/* On its own line, as on Messages. Beside the heading and the +,
+                  it pushed the + off the side of a small or zoomed-in phone. */}
+              <View style={{ alignItems: 'center', paddingBottom: 12 }}>
+                <SalonLogo style={{ width: 160, height: 64 }} resizeMode="contain" />
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 4 }}>
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.7}
+                  style={{ flex: 1, color: '#1A1817', fontSize: 28, fontFamily: 'PlayfairDisplay-SemiBold' }}
+                >
+                  Collections
+                </Text>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Add a collection image"
+                  onPress={() => setAddModal(true)}
+                  style={{ backgroundColor: '#1A1817', borderRadius: 999, width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <Image source={icons.plus} style={{ width: 20, height: 20 }} tintColor="#F4F1EC" resizeMode="contain" />
+                </TouchableOpacity>
               </View>
               <Text style={{ color: '#6B635A', fontSize: 13, fontFamily: 'DMSans-Regular', marginBottom: 16, marginTop: 4 }}>
                 Choose a collection to view all images in that bundle.
@@ -821,11 +949,24 @@ const Collections = () => {
       )}
 
       {/* ─── Detail Modal ─────────────────────────────────────── */}
-      <Modal visible={!!detailGroup} animationType="slide">
+      {/* Android keeps a grey strip behind the clock and the bottom bar unless
+          the pop-up is allowed to draw there. */}
+      <Modal
+        visible={!!detailGroup || removeImagePopUp.isShowing}
+        animationType="slide"
+        statusBarTranslucent
+        navigationBarTranslucent
+        onRequestClose={() => setDetailGroup(null)}
+      >
         <SafeAreaView className="bg-cream flex-1">
           {/* Detail header */}
           <View className="px-4 pt-4 pb-3 flex-row items-center">
-            <TouchableOpacity onPress={() => setDetailGroup(null)} className="mr-3">
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Back"
+              onPress={() => setDetailGroup(null)}
+              className="mr-3"
+            >
               <Image source={icons.leftArrow} className="w-6 h-6" tintColor="#6B635A" resizeMode="contain" />
             </TouchableOpacity>
             <View className="flex-1">
@@ -841,6 +982,8 @@ const Collections = () => {
               ) : null}
             </View>
             <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Add an image to this collection"
         onPress={() => { setLockedTitle(detailGroup!.title || null); setNewTitle(detailGroup!.title ?? ''); setLockedYear(detailGroup!.year ?? null); setNewYear(detailGroup!.year ?? ''); setShowNewYearInput(false); setAddModal(true); }}
               className="bg-ink rounded-full w-9 h-9 items-center justify-center"
             >
@@ -876,12 +1019,16 @@ const Collections = () => {
                   {/* Edit & Delete */}
                   <View style={{ position: 'absolute', top: 8, right: 8, gap: 6 }}>
                     <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel="Edit this image"
                       onPress={() => openEditImage(item)}
                       className="bg-field w-7 h-7 rounded-full items-center justify-center"
                     >
                       <Image source={icons.upload} className="w-3 h-3" tintColor="#1A1817" resizeMode="contain" />
                     </TouchableOpacity>
                     <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel="Remove this image"
                       onPress={() => handleDelete(item)}
                       className="bg-field w-7 h-7 rounded-full items-center justify-center"
                     >
@@ -920,6 +1067,7 @@ const Collections = () => {
             errorText={removeImageError}
             onConfirm={() => void confirmRemoveImage()}
             onCancel={closeRemoveImage}
+            onDismiss={removeImagePopUp.onDismiss}
           />
           {addImageModal}
           {editImageModal}
@@ -929,16 +1077,36 @@ const Collections = () => {
       {/* Opened from the + at the top. With a bundle open, it's inside that bundle's Modal. */}
       {detailGroup ? null : addImageModal}
 
+      {coverGroup && currentCover ? (
+        <CoverEditor
+          photos={coverGroup.entries}
+          coverId={currentCover.photo.id}
+          cover={currentCover.cover ?? CENTRED}
+          saving={coverSaving}
+          onSave={(photoId, cover) => void handleSaveCover(photoId, cover)}
+          onClose={() => setCoverKey(null)}
+        >
+          {renderCardText(coverGroup)}
+        </CoverEditor>
+      ) : null}
+
       {/* ─── Edit Bundle Modal ─────────────────────────────── */}
-      <Modal visible={editBundleModal} transparent animationType="slide" onRequestClose={() => setEditBundleModal(false)}>
-        {/* Shrinks the sheet to the space above the keyboard; the fields scroll inside it. */}
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <Modal
+        visible={editBundleModal || deleteBundlePopUp.isShowing}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setEditBundleModal(false)}
+      >
+        {/* Android shrinks the sheet to the space above the keyboard; an iPhone
+            scrolls to the box being typed in. */}
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? undefined : 'height'}>
         <View className="flex-1 justify-end" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
           <View className="bg-card rounded-t-2xl" style={{ maxHeight: '92%' }}>
           <ScrollView
             keyboardShouldPersistTaps="handled"
+            automaticallyAdjustKeyboardInsets
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: 32 }}
+            contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: sheetBottom }}
           >
             <View className="w-10 h-1 bg-field rounded-full self-center mb-5" />
             <Text className="text-ink font-psemibold text-xl mb-4">Edit Bundle</Text>
@@ -978,6 +1146,7 @@ const Collections = () => {
               placeholder="e.g. 2025"
               placeholderTextColor="#8A8178"
               keyboardType="numeric"
+              returnKeyType="done"
               editable={editBundleShowYear}
               className="bg-field text-ink font-pregular rounded-xl px-4 py-3 mb-3"
               style={{ opacity: editBundleShowYear ? 1 : 0.4 }}
@@ -999,6 +1168,7 @@ const Collections = () => {
               placeholder="e.g. 1, 2, 3 ..."
               placeholderTextColor="#8A8178"
               keyboardType="numeric"
+              returnKeyType="done"
               className="bg-field text-ink font-pregular rounded-xl px-4 py-3 mb-3"
             />
 
@@ -1048,7 +1218,7 @@ const Collections = () => {
             </TouchableOpacity>
 
             <TouchableOpacity onPress={() => setEditBundleModal(false)} className="items-center py-2">
-              <Text className="text-muted font-pregular">Cancel</Text>
+              <Text className="text-ink font-pregular">Cancel</Text>
             </TouchableOpacity>
           </ScrollView>
           </View>
@@ -1064,7 +1234,7 @@ const Collections = () => {
               ? `"${editingBundle.title || editingBundle.year}" and all ${editingBundle.entries.length} ${editingBundle.entries.length === 1 ? 'image' : 'images'} in it will be taken out of the app. The pictures stay in your uploads.`
               : ''
           }
-          imageUrl={editingBundle?.entries[0]?.image_url}
+          imageUrl={editingBundle ? getCover(editingBundle.entries).photo.image_url : null}
           confirmText="Delete bundle"
           cancelText="Keep it"
           loadingText="Deleting ..."
@@ -1072,6 +1242,7 @@ const Collections = () => {
           errorText={deleteBundleError}
           onConfirm={() => void confirmDeleteBundleNow()}
           onCancel={() => { setConfirmDeleteBundle(false); setDeleteBundleError(null); }}
+          onDismiss={deleteBundlePopUp.onDismiss}
         />
       </Modal>
 
@@ -1090,9 +1261,42 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     position: 'relative',
   },
-  yearBundleImage: {
-    height: '100%',
-    width: '100%',
+  yearBundleButtons: {
+    flexDirection: 'row',
+    gap: 8,
+    position: 'absolute',
+    right: 12,
+    top: 12,
+  },
+  yearBundleButton: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(244, 241, 236, 0.92)',
+    borderRadius: 8,
+    flexDirection: 'row',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  coverIcon: {
+    borderColor: '#1A1817',
+    borderRadius: 2.5,
+    borderWidth: 1.25,
+    height: 10,
+    width: 13,
+  },
+  coverIconSun: {
+    backgroundColor: '#1A1817',
+    borderRadius: 1.5,
+    height: 3,
+    left: 1.75,
+    position: 'absolute',
+    top: 1.5,
+    width: 3,
+  },
+  yearBundleButtonText: {
+    color: '#1A1817',
+    fontFamily: 'DMSans-Regular',
+    fontSize: 12,
   },
   yearBundleOverlay: {
     backgroundColor: 'rgba(26, 24, 23, 0.55)',

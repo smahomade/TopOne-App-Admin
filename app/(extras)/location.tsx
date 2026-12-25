@@ -10,13 +10,20 @@
   Alert,
   ScrollView,
   Switch,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
-import React, { useEffect, useState } from 'react';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import React, { useEffect, useRef, useState } from 'react';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { images, icons } from '../../constants';
 import { supabase } from '../../lib/supabase';
+import { getErrorText } from '../../lib/errors';
+import { readPhoto } from '../../lib/photo';
+import { useRetryOnReturn } from '../../lib/useRetryOnReturn';
+import { useSheetBottom } from '../../lib/useSheetBottom';
 import * as ImagePicker from 'expo-image-picker';
+import LoadProblem from '../../components/LoadProblem';
 import SalonLogo from '../../components/SalonLogo';
 
 type LocationItem = {
@@ -45,12 +52,55 @@ const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satu
 const defaultSchedule = (): DaySchedule[] =>
   DAY_NAMES.map((_, i) => ({ day_of_week: i, open_time: '09:00', close_time: '18:00', is_closed: false }));
 
+// "9", "9.30", "0930" and "5:30pm" as the database keeps them ("09:30"), or null
+// when it isn't a time.
+const readTime = (text: string): string | null => {
+  const match = text.trim().toLowerCase().match(/^(\d{1,2})(?:[:.]?(\d{2}))?(?::\d{2})?\s*(am|pm)?$/);
+  if (!match) return null;
+  let hours = Number(match[1]);
+  const minutes = Number(match[2] ?? 0);
+  if (match[3]) {
+    if (hours < 1 || hours > 12) return null;
+    hours = (hours % 12) + (match[3] === 'pm' ? 12 : 0);
+  }
+  if (hours > 23 || minutes > 59) return null;
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+};
+
+// The hours ready to save, or null after telling staff which day to correct.
+const readSchedule = (schedule: DaySchedule[]): DaySchedule[] | null => {
+  const ready: DaySchedule[] = [];
+  for (const day of schedule) {
+    const open_time = readTime(day.open_time);
+    const close_time = readTime(day.close_time);
+    if (!day.is_closed && (!open_time || !close_time)) {
+      Alert.alert(`Check ${DAY_NAMES[day.day_of_week]}'s hours`, 'Type both times like 09:30 and 18:00.');
+      return null;
+    }
+    if (!day.is_closed && open_time! >= close_time!) {
+      Alert.alert(
+        `Check ${DAY_NAMES[day.day_of_week]}'s hours`,
+        'The closing time has to be after the opening time. Use the 24-hour clock, like 18:00 for 6pm.'
+      );
+      return null;
+    }
+    ready.push({ ...day, open_time: open_time ?? '09:00', close_time: close_time ?? '18:00' });
+  }
+  return ready;
+};
+
 const STORAGE_BUCKET = 'images';
 
 const Location = () => {
+  const insets = useSafeAreaInsets();
+  const sheetBottom = useSheetBottom();
   const router = useRouter();
   const [locations, setLocations] = useState<LocationItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  // The salon whose hours are loading before its Edit sheet opens.
+  const [openingId, setOpeningId] = useState<string | null>(null);
+  const openingRef = useRef(false);
 
   // Edit modal
   const [editModal, setEditModal] = useState(false);
@@ -95,27 +145,20 @@ const Location = () => {
 
   const fetchLocations = async () => {
     setLoading(true);
-    try {
-      const { data, error } = await supabase
-        .from('locations')
-        .select('id, name, address_line_1, address_line_2, postcode, country, phone, email, opening_hours, image_url, sort_order')
-        .order('sort_order', { ascending: true });
-      if (error) throw error;
-      setLocations(data ?? []);
-    } catch (err: any) {
-      console.error('Error fetching locations:', err.message);
-    } finally {
-      setLoading(false);
-    }
+    const { data, error } = await supabase
+      .from('locations')
+      .select('id, name, address_line_1, address_line_2, postcode, country, phone, email, opening_hours, image_url, sort_order')
+      .order('sort_order', { ascending: true });
+    setLoadFailed(!!error);
+    if (!error) setLocations(data ?? []);
+    setLoading(false);
   };
+  useRetryOnReturn(loadFailed, fetchLocations);
 
   const pickImage = async (onPick: (uri: string) => void) => {
     try {
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!permission.granted) {
-        Alert.alert('Permission required', 'Please allow access to your photo library.');
-        return;
-      }
+      // No need to ask for access to all their photos: the phone's own picker
+      // only hands over the one that's chosen.
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
         allowsEditing: true,
@@ -148,7 +191,7 @@ const Location = () => {
         }));
       setBucketImages(imgs);
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Could not load bucket images.');
+      Alert.alert("Couldn't load the uploads", getErrorText(err, 'Try again.'));
       setBucketModal(false);
     } finally {
       setLoadingBucket(false);
@@ -157,10 +200,7 @@ const Location = () => {
 
   const uploadImage = async (localUri: string, prefix: string) => {
     const fileName = `${prefix}-${Date.now()}.jpg`;
-    const response = await fetch(localUri);
-    // The photo's bytes, as Supabase asks for on phones: a Blob upload can
-    // arrive empty or fail outright from an iPhone.
-    const fileData = await response.arrayBuffer();
+    const fileData = await readPhoto(localUri);
     const { error } = await supabase.storage
       .from(STORAGE_BUCKET)
       .upload(fileName, fileData, { contentType: 'image/jpeg', upsert: true });
@@ -174,15 +214,19 @@ const Location = () => {
       .select('day_of_week, open_time, close_time, is_closed')
       .eq('location_id', locationId)
       .order('day_of_week', { ascending: true });
-    if (error || !data || data.length === 0) return defaultSchedule();
+    // Made-up hours must never stand in for ones that couldn't be loaded:
+    // pressing Save would put them in place of the salon's real ones. A salon
+    // with none saved yet does start from the usual hours.
+    if (error) throw error;
     const base = defaultSchedule();
-    data.forEach((row) => {
+    (data ?? []).forEach((row) => {
       const idx = row.day_of_week;
       if (idx >= 0 && idx < 7) {
         base[idx] = {
           day_of_week: row.day_of_week,
-          open_time: row.open_time ?? '09:00',
-          close_time: row.close_time ?? '18:00',
+          // Without the seconds the database adds ("09:00:00").
+          open_time: row.open_time?.slice(0, 5) ?? '09:00',
+          close_time: row.close_time?.slice(0, 5) ?? '18:00',
           is_closed: row.is_closed ?? false,
         };
       }
@@ -205,6 +249,19 @@ const Location = () => {
   };
 
   const openEdit = async (item: LocationItem) => {
+    // One at a time, so slow hours for one salon can't land in another's sheet.
+    if (openingRef.current) return;
+    openingRef.current = true;
+    setOpeningId(item.id);
+    try {
+      setEditSchedule(await fetchOpeningTimes(item.id));
+    } catch (error) {
+      Alert.alert("Couldn't load the opening hours", getErrorText(error, 'Try again.'));
+      return;
+    } finally {
+      openingRef.current = false;
+      setOpeningId(null);
+    }
     setEditing(item);
     setEditName(item.name ?? '');
     setEditAddress(item.address_line_1 ?? '');
@@ -215,14 +272,15 @@ const Location = () => {
     setEditEmail(item.email ?? '');
     setEditOpenHours(item.opening_hours ?? '');
     setEditImageUri(null);
-    const schedule = await fetchOpeningTimes(item.id);
-    setEditSchedule(schedule);
     setEditModal(true);
   };
 
   const saveChanges = async () => {
     if (!editing) return;
     if (!editName.trim()) return Alert.alert('Name required', 'Please enter a name.');
+    // Checked before anything is saved, or the details would save without them.
+    const schedule = readSchedule(editSchedule);
+    if (!schedule) return;
     setSaving(true);
     try {
       let image_url = editing.image_url;
@@ -246,7 +304,7 @@ const Location = () => {
         })
         .eq('id', editing.id);
       if (error) throw error;
-      await saveOpeningTimes(editing.id, editSchedule);
+      await saveOpeningTimes(editing.id, schedule);
       setEditModal(false);
       setEditing(null);
       setEditImageUri(null);
@@ -258,7 +316,7 @@ const Location = () => {
       setEditOpenHours('');
       await fetchLocations();
     } catch (err: any) {
-      Alert.alert('Save failed', err?.message || 'Failed to save changes.');
+      Alert.alert('Save failed', getErrorText(err, 'Failed to save changes.'));
     } finally {
       setSaving(false);
     }
@@ -272,7 +330,15 @@ const Location = () => {
         text: 'Delete', style: 'destructive',
         onPress: async () => {
           const { error } = await supabase.from('locations').delete().eq('id', editing.id);
-          if (error) return Alert.alert('Error', error.message);
+          if (error) {
+            // 23503: the database keeps a salon that other things still belong to.
+            return Alert.alert(
+              'Could not delete the location',
+              error.code === '23503'
+                ? 'It still has services or offers. Delete those first.'
+                : getErrorText(error, 'Try again.')
+            );
+          }
           setEditModal(false);
           setEditing(null);
           setEditImageUri(null);
@@ -291,6 +357,8 @@ const Location = () => {
   const addLocation = async () => {
     if (!newName.trim()) return Alert.alert('Name required', 'Please enter a name.');
     if (!newImageUri) return Alert.alert('Image required', 'Please select an image.');
+    const schedule = readSchedule(newSchedule);
+    if (!schedule) return;
     setAdding(true);
     try {
       const image_url = newImageUri.startsWith('http')
@@ -298,7 +366,7 @@ const Location = () => {
         : await uploadImage(newImageUri, 'location-new');
       const nextOrder =
         locations.length > 0 ? Math.max(...locations.map((l) => l.sort_order)) + 1 : 1;
-      const { error } = await supabase.from('locations').insert({
+      const { data: added, error } = await supabase.from('locations').insert({
         name: newName.trim(),
         address_line_1: newAddress.trim(),
         address_line_2: newAddress2.trim(),
@@ -309,17 +377,14 @@ const Location = () => {
         opening_hours: newOpenHours.trim(),
         image_url,
         sort_order: nextOrder,
-      });
+      }).select('id').single();
       if (error) throw error;
-      // fetch the new location id to save opening times
-      const { data: inserted } = await supabase
-        .from('locations')
-        .select('id')
-        .eq('name', newName.trim())
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .single();
-      if (inserted?.id) await saveOpeningTimes(inserted.id, newSchedule);
+      try {
+        await saveOpeningTimes(added.id, schedule);
+      } catch {
+        // The sheet still closes: pressing Add again would add the salon twice.
+        Alert.alert('Opening hours not saved', 'The location was added. Open it from the list and save its hours again.');
+      }
       setAddModal(false);
       setNewName('');
       setNewAddress('');
@@ -333,7 +398,7 @@ const Location = () => {
       setNewSchedule(defaultSchedule());
       await fetchLocations();
     } catch (err: any) {
-      Alert.alert('Upload failed', err?.message || 'Failed to add location.');
+      Alert.alert('Upload failed', getErrorText(err, 'Failed to add location.'));
     } finally {
       setAdding(false);
     }
@@ -411,7 +476,11 @@ const Location = () => {
         }}
       />
       <View className="absolute top-3 right-3 bg-field px-2 py-1 rounded-lg flex-row items-center">
-        <Image source={icons.upload} className="w-3 h-3 mr-1" tintColor="#1A1817" resizeMode="contain" />
+        {openingId === item.id ? (
+          <ActivityIndicator size="small" color="#1A1817" style={{ width: 12, height: 12, marginRight: 4 }} />
+        ) : (
+          <Image source={icons.upload} className="w-3 h-3 mr-1" tintColor="#1A1817" resizeMode="contain" />
+        )}
         <Text className="text-ink font-pregular text-xs">Edit</Text>
       </View>
       <View className="absolute bottom-0 left-0 right-0 px-4 pb-4">
@@ -429,9 +498,9 @@ const Location = () => {
   // Rendered inside the Add and Edit sheets' own Modals: an iPhone only shows
   // a pop-up on top of another one when it sits inside it.
   const bucketPickerModal = (
-    <Modal visible={bucketModal} transparent animationType="slide">
+    <Modal visible={bucketModal} transparent animationType="slide" onRequestClose={() => setBucketModal(false)}>
       <View className="flex-1 justify-end" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
-        <View className="bg-card rounded-t-2xl px-5 pt-5 pb-8" style={{ maxHeight: '75%' }}>
+        <View className="bg-card rounded-t-2xl px-5 pt-5" style={{ maxHeight: '75%', paddingBottom: sheetBottom }}>
           <View className="w-10 h-1 bg-field rounded-full self-center mb-5" />
           <Text className="text-ink font-psemibold text-xl mb-4">Choose from uploads</Text>
 
@@ -446,9 +515,11 @@ const Location = () => {
           ) : (
             <ScrollView showsVerticalScrollIndicator={false}>
               <View className="flex-row flex-wrap">
-                {bucketImages.map((img) => (
+                {bucketImages.map((img, index) => (
                   <TouchableOpacity
                     key={img.name}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Picture ${index + 1}`}
                     onPress={() => {
                       bucketOnPick?.(img.url);
                       setBucketModal(false);
@@ -465,7 +536,7 @@ const Location = () => {
           )}
 
           <TouchableOpacity onPress={() => setBucketModal(false)} className="items-center py-3 mt-3">
-            <Text className="text-muted font-pregular">Cancel</Text>
+            <Text className="text-danger font-pregular">Cancel</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -473,16 +544,20 @@ const Location = () => {
   );
 
   return (
-    <SafeAreaView className="bg-cream flex-1">
+    // No bottom edge: the list runs to the bottom of the screen, and its last
+    // card stops above the phone's bottom bar.
+    <SafeAreaView edges={['top', 'left', 'right']} className="bg-cream flex-1">
       <FlatList
         data={locations}
         keyExtractor={(item) => item.id}
         renderItem={renderLocation}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 32 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}
         ListHeaderComponent={() => (
           <View className="px-4 pt-6 pb-4">
             <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Back"
               onPress={() => router.back()}
               className="mb-4 self-start"
               activeOpacity={0.7}
@@ -503,19 +578,23 @@ const Location = () => {
 
             <Text className="text-ink font-display text-[28px] mb-4">Locations</Text>
 
-            <TouchableOpacity
-              onPress={() => setAddModal(true)}
-              activeOpacity={0.8}
-              className="bg-ink rounded-2xl h-16 items-center justify-center flex-row mb-3"
-            >
-              <View
-                className="w-8 h-8 rounded-full items-center justify-center mr-2"
-                style={{ backgroundColor: 'rgba(244, 241, 236, 0.18)' }}
+            {loadFailed && !loading ? (
+              <LoadProblem title="Your locations couldn't be loaded" onRetry={fetchLocations} />
+            ) : (
+              <TouchableOpacity
+                onPress={() => setAddModal(true)}
+                activeOpacity={0.8}
+                className="bg-ink rounded-2xl h-16 items-center justify-center flex-row mb-3"
               >
-                <Text className="text-cream font-psemibold text-xl">+</Text>
-              </View>
-              <Text className="text-cream font-psemibold text-base">Add New Location</Text>
-            </TouchableOpacity>
+                <View
+                  className="w-8 h-8 rounded-full items-center justify-center mr-2"
+                  style={{ backgroundColor: 'rgba(244, 241, 236, 0.18)' }}
+                >
+                  <Text className="text-cream font-psemibold text-xl">+</Text>
+                </View>
+                <Text className="text-cream font-psemibold text-base">Add New Location</Text>
+              </TouchableOpacity>
+            )}
 
             {loading && (
               <View className="py-10 items-center">
@@ -527,12 +606,21 @@ const Location = () => {
       />
 
       
-      <Modal visible={addModal} transparent animationType="slide">
+      <Modal visible={addModal} transparent animationType="slide" onRequestClose={() => { if (!adding) setAddModal(false); }}>
+        {/* So every box can be reached with the keyboard open: Android shrinks
+            the pop-up, and an iPhone scrolls to the box being typed in. */}
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? undefined : 'height'}>
         <View className="flex-1 justify-end" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
           <View className="bg-card rounded-t-2xl pt-5" style={{ maxHeight: '92%' }}>
             <View className="w-10 h-1 bg-field rounded-full self-center mb-3" />
             <Text className="text-ink font-psemibold text-xl px-5 mb-4">Add Location</Text>
-            <ScrollView className="px-5" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 36 }}>
+            <ScrollView
+              className="px-5"
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ paddingBottom: sheetBottom }}
+              keyboardShouldPersistTaps="handled"
+              automaticallyAdjustKeyboardInsets
+            >
 
               <TouchableOpacity
                 onPress={() => pickImage(setNewImageUri)}
@@ -542,9 +630,9 @@ const Location = () => {
                 {newImageUri ? (
                   <>
                     <Image source={{ uri: newImageUri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
-                    <View className="absolute inset-0 items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,0.35)' }}>
+                    <View className="items-center justify-center" style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.35)' }}>
                       <Image source={icons.upload} className="w-6 h-6 mb-1" tintColor="#fff" resizeMode="contain" />
-                      <Text className="text-ink font-pregular text-sm">Tap to change</Text>
+                      <Text className="text-white font-pregular text-sm">Tap to change</Text>
                     </View>
                   </>
                 ) : (
@@ -604,6 +692,7 @@ const Location = () => {
                 placeholder="Phone"
                 placeholderTextColor="#8A8178"
                 keyboardType="phone-pad"
+                returnKeyType="done"
                 className="bg-field text-ink font-pregular rounded-xl px-4 py-3 mb-3"
               />
               <TextInput
@@ -631,21 +720,31 @@ const Location = () => {
               </TouchableOpacity>
 
               <TouchableOpacity onPress={() => setAddModal(false)} className="items-center py-2">
-                <Text className="text-muted font-pregular">Cancel</Text>
+                <Text className="text-danger font-pregular">Cancel</Text>
               </TouchableOpacity>
             </ScrollView>
           </View>
         </View>
+        </KeyboardAvoidingView>
         {bucketPickerModal}
       </Modal>
 
      
-      <Modal visible={editModal} transparent animationType="slide">
+      <Modal visible={editModal} transparent animationType="slide" onRequestClose={() => { if (!saving) setEditModal(false); }}>
+        {/* So every box can be reached with the keyboard open: Android shrinks
+            the pop-up, and an iPhone scrolls to the box being typed in. */}
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? undefined : 'height'}>
         <View className="flex-1 justify-end" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
           <View className="bg-card rounded-t-2xl pt-5" style={{ maxHeight: '92%' }}>
             <View className="w-10 h-1 bg-field rounded-full self-center mb-3" />
             <Text className="text-ink font-psemibold text-xl px-5 mb-4">Edit Location</Text>
-            <ScrollView className="px-5" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 36 }}>
+            <ScrollView
+              className="px-5"
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ paddingBottom: sheetBottom }}
+              keyboardShouldPersistTaps="handled"
+              automaticallyAdjustKeyboardInsets
+            >
 
               <TouchableOpacity
                 onPress={() => pickImage(setEditImageUri)}
@@ -663,9 +762,9 @@ const Location = () => {
                   style={{ width: '100%', height: '100%' }}
                   resizeMode="cover"
                 />
-                <View className="absolute inset-0 items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}>
+                <View className="items-center justify-center" style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.4)' }}>
                   <Image source={icons.upload} className="w-6 h-6 mb-1" tintColor="#fff" resizeMode="contain" />
-                  <Text className="text-ink font-pregular text-sm">Tap to change image</Text>
+                  <Text className="text-white font-pregular text-sm">Tap to change image</Text>
                 </View>
               </TouchableOpacity>
 
@@ -718,6 +817,7 @@ const Location = () => {
                 placeholder="Phone"
                 placeholderTextColor="#8A8178"
                 keyboardType="phone-pad"
+                returnKeyType="done"
                 className="bg-field text-ink font-pregular rounded-xl px-4 py-3 mb-3"
               />
               <TextInput
@@ -749,11 +849,12 @@ const Location = () => {
               </TouchableOpacity>
 
               <TouchableOpacity onPress={() => setEditModal(false)} className="items-center py-2">
-                <Text className="text-muted font-pregular">Cancel</Text>
+                <Text className="text-ink font-pregular">Cancel</Text>
               </TouchableOpacity>
             </ScrollView>
           </View>
         </View>
+        </KeyboardAvoidingView>
         {bucketPickerModal}
       </Modal>
 
