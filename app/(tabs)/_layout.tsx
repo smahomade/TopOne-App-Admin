@@ -3,6 +3,7 @@ import { Tabs } from 'expo-router';
 import { icons } from '../../constants';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSavedPhone } from '../../lib/usePhoneNotifications';
 import { useUnreadCount } from '../../lib/useUnreadCount';
 
 // Height of the icon-and-label area, not counting the phone's own navigation
@@ -67,6 +68,7 @@ const TabsLayout = () => {
   // Android now draws the app under the system navigation bar (as iOS always
   // has), and the tab bar pads itself by that much, so add it on top.
   const { bottom } = useSafeAreaInsets();
+  useSavedPhone();
   const unread = useUnreadCount();
 
   return (

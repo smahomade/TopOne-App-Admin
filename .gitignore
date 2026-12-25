@@ -13,6 +13,7 @@ npm-debug.*
 *.p12
 *.key
 *.mobileprovision
+google-services.json
 *.orig.*
 
 # macOS

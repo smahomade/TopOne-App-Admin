@@ -34,6 +34,7 @@ import { useLocation } from '../../context/LocationContext';
 import { getErrorText } from '../../lib/errors';
 import { getStaffCode } from '../../lib/staff';
 import { useOnScreen } from '../../lib/useOnScreen';
+import { setConversationOnScreen } from '../../lib/phoneNotifications';
 import { refreshUnreadCount } from '../../lib/useUnreadCount';
 import LoadProblem from '../../components/LoadProblem';
 import SalonLogo from '../../components/SalonLogo';
@@ -389,6 +390,12 @@ const Book = () => {
   useEffect(() => {
     if (isAdmin && onScreen) catchUp();
   }, [isAdmin, onScreen, openConvId]);
+
+  // A message they're already looking at doesn't need a notification as well.
+  useEffect(() => {
+    setConversationOnScreen(isFocused ? openConvId : null);
+    return () => setConversationOnScreen(null);
+  }, [isFocused, openConvId]);
 
   // Android's Back button leaves the open conversation, as the arrow does,
   // rather than jumping to the Home tab.
