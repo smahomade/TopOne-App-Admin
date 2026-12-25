@@ -61,7 +61,7 @@ const WaitingMessages = ({ conversations, failed, onRetry }: WaitingMessagesProp
             </View>
             <View className="flex-1">
               <Text className="text-base text-ink font-pmedium" numberOfLines={1}>{name}</Text>
-              <Text className="text-sm text-muted font-pregular" numberOfLines={1}>{preview}</Text>
+              <Text className="text-sm text-muted font-pregular" numberOfLines={2}>{preview}</Text>
             </View>
             {c.unread_count > 0 && (
               <View className="ml-2 items-center justify-center rounded-full bg-ink px-1.5" style={{ minHeight: 22, minWidth: 22 }}>

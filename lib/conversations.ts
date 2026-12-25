@@ -24,17 +24,41 @@ const BOOKING_PREFIX_PATTERN = /^\[?BOOKING_REQUEST\]?\s*/;
 export const isBookingRequestText = (content: string) => BOOKING_PREFIX_PATTERN.test(content);
 export const stripBookingPrefix = (content: string) => content.replace(BOOKING_PREFIX_PATTERN, '');
 
+/**
+ * What a booking request says, to show in our own words. The customer app
+ * writes "John would like to book for\n<services>\n\nPreferred dates:\n<dates>
+ * \n\n(Please John wait ...)", and that stays: older versions of both apps read
+ * it too. The last part is a note for the customer, so it's left out. Null when
+ * it's worded some other way.
+ */
+export const readBookingRequest = (content: string) => {
+  if (!isBookingRequestText(content)) return null;
+
+  const [main, ...others] = stripBookingPrefix(content).split('\n\n').map((part) => part.trim());
+  const match = main.match(/^(.*?)\s+would like to book for\s*([\s\S]+)$/i);
+  if (!match) return null;
+
+  return {
+    name: match[1],
+    // "(Creative Director (Cayom))" reads better as "(Creative Director, Cayom)".
+    services: match[2].split('\n').map((line) => line.trim().replace(/\(([^()]+?)\s*\(([^()]+)\)\)/, '($1, $2)')),
+    dates: others.find((part) => part.startsWith('Preferred dates:'))?.split('\n').slice(1) ?? [],
+  };
+};
+
 // Inbox preview: a readable label instead of the raw tag.
-export const previewText = (content: string) =>
-  isBookingRequestText(content) ? `Booking request: ${stripBookingPrefix(content)}` : content;
+export const previewText = (content: string) => {
+  if (!isBookingRequestText(content)) return content;
+  return `Booking request: ${readBookingRequest(content)?.services.join(', ') ?? stripBookingPrefix(content)}`;
+};
 
 // The same on one line, for Home. The customer app writes the dates they'd like
-// as "Tue Dec 29, Afternoon"; here that's "Wants Tue 29 Dec, afternoon".
+// as "Tue Dec 29, 2:30pm"; here that's "Wants Tue 29 Dec, 2:30pm".
 export const shortPreviewText = (content: string) => {
-  const dates = isBookingRequestText(content) && content.split('\n\nPreferred dates:\n')[1]?.split('\n\n')[0];
-  if (!dates) return previewText(content).replace(/\s+/g, ' ');
+  const dates = readBookingRequest(content)?.dates ?? [];
+  if (dates.length === 0) return previewText(content).replace(/\s+/g, ' ');
 
-  const tidied = dates.split('\n').map((date) =>
+  const tidied = dates.map((date) =>
     date.replace(
       /^(\S+) (\S+) (\d+)(, .+)?$/,
       (_, weekday, month, day, time = '') => `${weekday} ${day} ${month}${time.toLowerCase()}`

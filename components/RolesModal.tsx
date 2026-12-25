@@ -79,7 +79,8 @@ const RolesModal = ({
                 key={index}
                 className="bg-field rounded-xl px-4 py-3 mb-3 flex-row justify-between items-center"
               >
-                <View>
+                {/* A long role wraps, so it can't push Delete off the side. */}
+                <View className="mr-3 flex-1">
                   <Text className="text-ink font-psemibold text-sm">{roleItem.role}</Text>
                   <Text className="text-ink font-pregular text-sm mt-0.5">
                     {roleItem.price == null ? 'Price on consultation' : `£${roleItem.price}`}

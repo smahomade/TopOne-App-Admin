@@ -3,12 +3,15 @@ import { Tabs } from 'expo-router';
 import { icons } from '../../constants';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useUnreadCount } from '../../lib/useUnreadCount';
 
 // Height of the icon-and-label area, not counting the phone's own navigation
 // bar or home indicator underneath it.
 const TAB_BAR_CONTENT_HEIGHT = 64;
 
 type TabIconProps = {
+  // A number in the corner, such as unread messages. Hidden at 0.
+  badge?: number;
   icon: ImageSourcePropType;
   color: ColorValue;
   name: string;
@@ -17,15 +20,31 @@ type TabIconProps = {
   size?: number;
 };
 
-const TabIcon = ({ icon, color, name, focused, noTint, size = 24 }: TabIconProps) => {
+const TabIcon = ({ badge = 0, icon, color, name, focused, noTint, size = 24 }: TabIconProps) => {
   return (
     <View style={{ alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-      <Image
-        source={icon}
-        resizeMode="contain"
-        tintColor={noTint ? undefined : color}
-        style={{ width: size, height: size }}
-      />
+      <View>
+        <Image
+          source={icon}
+          resizeMode="contain"
+          tintColor={noTint ? undefined : color}
+          style={{ width: size, height: size }}
+        />
+        {badge > 0 && (
+          <View
+            style={{
+              position: 'absolute', top: -7, left: size / 2 + 3,
+              minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 4,
+              borderWidth: 1.5, borderColor: '#FFFFFF', backgroundColor: '#B3261E',
+              alignItems: 'center', justifyContent: 'center',
+            }}
+          >
+            <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }} numberOfLines={1} maxFontSizeMultiplier={1}>
+              {badge > 99 ? '99+' : badge}
+            </Text>
+          </View>
+        )}
+      </View>
       {/* One line, and only a little bigger with large phone text sizes:
           five tabs share a small phone's width. */}
       <Text
@@ -48,6 +67,7 @@ const TabsLayout = () => {
   // Android now draws the app under the system navigation bar (as iOS always
   // has), and the tab bar pads itself by that much, so add it on top.
   const { bottom } = useSafeAreaInsets();
+  const unread = useUnreadCount();
 
   return (
     <>
@@ -107,8 +127,9 @@ const TabsLayout = () => {
           options={{
             title: 'Messages',
             headerShown: false,
+            tabBarAccessibilityLabel: unread > 0 ? `Messages, tab, ${unread} unread` : undefined,
             tabBarIcon: ({ color, focused }) => (
-              <TabIcon icon={icons.bookmark} color={color} name="Messages" focused={focused} />
+              <TabIcon icon={icons.bookmark} color={color} name="Messages" focused={focused} badge={unread} />
             ),
           }}
         />

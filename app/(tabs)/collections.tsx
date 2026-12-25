@@ -917,23 +917,28 @@ const Collections = () => {
           }
           ListHeaderComponent={
             <View style={{ paddingTop: 8, paddingBottom: 4 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-                <View>
-                  <Text style={{ color: '#6B635A', fontSize: 13, fontFamily: 'DMSans-Regular' }}>Collection</Text>
-                  <Text style={{ color: '#1A1817', fontSize: 28, fontFamily: 'PlayfairDisplay-SemiBold', marginTop: 2 }}>Collections</Text>
-                </View>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                  <SalonLogo style={{ width: 120, height: 52 }} resizeMode="contain"
-                  />
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    accessibilityLabel="Add a collection image"
-                    onPress={() => setAddModal(true)}
-                    style={{ backgroundColor: '#1A1817', borderRadius: 999, width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}
-                  >
-                    <Image source={icons.plus} style={{ width: 20, height: 20 }} tintColor="#F4F1EC" resizeMode="contain" />
-                  </TouchableOpacity>
-                </View>
+              {/* On its own line, as on Messages. Beside the heading and the +,
+                  it pushed the + off the side of a small or zoomed-in phone. */}
+              <View style={{ alignItems: 'center', paddingBottom: 12 }}>
+                <SalonLogo style={{ width: 160, height: 64 }} resizeMode="contain" />
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 4 }}>
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.7}
+                  style={{ flex: 1, color: '#1A1817', fontSize: 28, fontFamily: 'PlayfairDisplay-SemiBold' }}
+                >
+                  Collections
+                </Text>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Add a collection image"
+                  onPress={() => setAddModal(true)}
+                  style={{ backgroundColor: '#1A1817', borderRadius: 999, width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <Image source={icons.plus} style={{ width: 20, height: 20 }} tintColor="#F4F1EC" resizeMode="contain" />
+                </TouchableOpacity>
               </View>
               <Text style={{ color: '#6B635A', fontSize: 13, fontFamily: 'DMSans-Regular', marginBottom: 16, marginTop: 4 }}>
                 Choose a collection to view all images in that bundle.
