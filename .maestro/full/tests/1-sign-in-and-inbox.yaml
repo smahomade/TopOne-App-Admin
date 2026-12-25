@@ -39,6 +39,7 @@ name: Signing in and answering customers
       EMAIL: mia@example.com
       CODE: "1234"
 - runFlow: ../steps/no-saved-password.yaml
+- runFlow: ../steps/answer-notifications.yaml
 - extendedWaitUntil:
     visible: "What's on"
     timeout: 60000

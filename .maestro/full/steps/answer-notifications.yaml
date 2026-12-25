@@ -1,0 +1,19 @@
+# Staff are asked about notifications on their first Home page. The question
+# covers the page, so it's answered before anything else. The phone may remember
+# the answer from the test before, and then it isn't asked.
+appId: com.topone.admin
+---
+- extendedWaitUntil:
+    visible: "(?s).*Would Like to Send You Notifications.*"
+    timeout: 20000
+    optional: true
+- runFlow:
+    when:
+      visible: "(?s).*Would Like to Send You Notifications.*"
+    commands:
+      - tapOn: "Allow"
+      - extendedWaitUntil:
+          notVisible: "(?s).*Would Like to Send You Notifications.*"
+          timeout: 15000
+      # An offer to save the password can be behind the question
+      - runFlow: no-saved-password.yaml

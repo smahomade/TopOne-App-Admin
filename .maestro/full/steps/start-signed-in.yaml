@@ -21,6 +21,7 @@ appId: com.topone.admin
             EMAIL: mia@example.com
             CODE: "1234"
 - runFlow: no-saved-password.yaml
+- runFlow: answer-notifications.yaml
 - extendedWaitUntil:
     visible: "What's on"
     timeout: 60000
