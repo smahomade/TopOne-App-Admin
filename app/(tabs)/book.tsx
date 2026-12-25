@@ -34,7 +34,7 @@ import { useLocation } from '../../context/LocationContext';
 import { getErrorText } from '../../lib/errors';
 import { getStaffCode } from '../../lib/staff';
 import { useOnScreen } from '../../lib/useOnScreen';
-import { setConversationOnScreen } from '../../lib/phoneNotifications';
+import { onArrival, setConversationOnScreen } from '../../lib/phoneNotifications';
 import { refreshUnreadCount } from '../../lib/useUnreadCount';
 import LoadProblem from '../../components/LoadProblem';
 import SalonLogo from '../../components/SalonLogo';
@@ -332,13 +332,17 @@ const Book = () => {
   const handledTapRef = useRef<string | undefined>(undefined);
   const wantedIdRef = useRef<string | null>(null);
   useLayoutEffect(() => {
-    if (tap && tap !== handledTapRef.current) {
+    const isNewTap = !!tap && tap !== handledTapRef.current;
+    if (isNewTap) {
       handledTapRef.current = tap;
       wantedIdRef.current = askedId || null;
       leaveConversation();
     }
     const wanted = conversations.find((c) => c.conversation_id === wantedIdRef.current);
     if (wanted) openConversation(wanted);
+    // The effect below loads a conversation when it opens, but not when it's the
+    // one that was open already.
+    if (isNewTap && isAdmin) catchUp();
   }, [tap, conversations]);
   // Not any more once staff have gone to another page.
   useEffect(() => { if (!isFocused) wantedIdRef.current = null; }, [isFocused]);
@@ -487,13 +491,15 @@ const Book = () => {
   };
   
 
-  // One subscription per user and role. Re-subscribing under the same channel
-  // name while the old one is still being removed hands back the dying channel
-  // and live updates stop, so the open conversation is read from refs instead.
+  // One subscription per user and role, so the open conversation is read from
+  // refs instead. Each has a name of its own: using one again hands back the
+  // channel it already has, and live updates stop. That happens while the old
+  // one is still being removed, and when a notification tapped on the Locations
+  // page opens a second copy of this page.
   useEffect(() => {
     if (!userId) return;
     const channel = supabase
-      .channel(`messages-realtime-${userId}-${isAdmin ? 'staff' : 'customer'}`)
+      .channel(`messages-${isAdmin ? 'staff' : 'customer'}-${Date.now()}`)
       .on('postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'messages' },
         (payload) => {
@@ -529,7 +535,13 @@ const Book = () => {
       .subscribe((status) => {
         if (status === 'SUBSCRIBED' && isAdmin && onScreenRef.current) catchUp();
       });
-    return () => { supabase.removeChannel(channel); };
+    // The link can be down, and a message in the open conversation doesn't drop
+    // down from the top.
+    const stopListening = onArrival(() => { if (isAdmin && onScreenRef.current) catchUp(); });
+    return () => {
+      stopListening();
+      supabase.removeChannel(channel);
+    };
   }, [userId, isAdmin]);
 
 
