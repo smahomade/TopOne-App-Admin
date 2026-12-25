@@ -34,6 +34,7 @@ import { useLocation } from '../../context/LocationContext';
 import { getErrorText } from '../../lib/errors';
 import { getStaffCode } from '../../lib/staff';
 import { useOnScreen } from '../../lib/useOnScreen';
+import { onArrival, setConversationOnScreen } from '../../lib/phoneNotifications';
 import { refreshUnreadCount } from '../../lib/useUnreadCount';
 import LoadProblem from '../../components/LoadProblem';
 import SalonLogo from '../../components/SalonLogo';
@@ -331,13 +332,17 @@ const Book = () => {
   const handledTapRef = useRef<string | undefined>(undefined);
   const wantedIdRef = useRef<string | null>(null);
   useLayoutEffect(() => {
-    if (tap && tap !== handledTapRef.current) {
+    const isNewTap = !!tap && tap !== handledTapRef.current;
+    if (isNewTap) {
       handledTapRef.current = tap;
       wantedIdRef.current = askedId || null;
       leaveConversation();
     }
     const wanted = conversations.find((c) => c.conversation_id === wantedIdRef.current);
     if (wanted) openConversation(wanted);
+    // The effect below loads a conversation when it opens, but not when it's the
+    // one that was open already.
+    if (isNewTap && isAdmin) catchUp();
   }, [tap, conversations]);
   // Not any more once staff have gone to another page.
   useEffect(() => { if (!isFocused) wantedIdRef.current = null; }, [isFocused]);
@@ -389,6 +394,12 @@ const Book = () => {
   useEffect(() => {
     if (isAdmin && onScreen) catchUp();
   }, [isAdmin, onScreen, openConvId]);
+
+  // A message they're already looking at doesn't need a notification as well.
+  useEffect(() => {
+    setConversationOnScreen(isFocused ? openConvId : null);
+    return () => setConversationOnScreen(null);
+  }, [isFocused, openConvId]);
 
   // Android's Back button leaves the open conversation, as the arrow does,
   // rather than jumping to the Home tab.
@@ -480,13 +491,15 @@ const Book = () => {
   };
   
 
-  // One subscription per user and role. Re-subscribing under the same channel
-  // name while the old one is still being removed hands back the dying channel
-  // and live updates stop, so the open conversation is read from refs instead.
+  // One subscription per user and role, so the open conversation is read from
+  // refs instead. Each has a name of its own: using one again hands back the
+  // channel it already has, and live updates stop. That happens while the old
+  // one is still being removed, and when a notification tapped on the Locations
+  // page opens a second copy of this page.
   useEffect(() => {
     if (!userId) return;
     const channel = supabase
-      .channel(`messages-realtime-${userId}-${isAdmin ? 'staff' : 'customer'}`)
+      .channel(`messages-${isAdmin ? 'staff' : 'customer'}-${Date.now()}`)
       .on('postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'messages' },
         (payload) => {
@@ -522,7 +535,13 @@ const Book = () => {
       .subscribe((status) => {
         if (status === 'SUBSCRIBED' && isAdmin && onScreenRef.current) catchUp();
       });
-    return () => { supabase.removeChannel(channel); };
+    // The link can be down, and a message in the open conversation doesn't drop
+    // down from the top.
+    const stopListening = onArrival(() => { if (isAdmin && onScreenRef.current) catchUp(); });
+    return () => {
+      stopListening();
+      supabase.removeChannel(channel);
+    };
   }, [userId, isAdmin]);
 
 
@@ -536,10 +555,10 @@ const Book = () => {
 
       return (
         <View key={msg.id} style={{ marginHorizontal: 12, marginVertical: 8 }}>
-          {/* Card */}
+          {/* Card, dark behind the white part: iPhones can leave a thin gap inside the border. */}
           <View
             style={{
-              backgroundColor: '#FFFFFF',
+              backgroundColor: '#1A1817',
               borderRadius: 16,
               borderWidth: 1.5,
               borderColor: '#1A1817',
@@ -554,7 +573,7 @@ const Book = () => {
               </Text>
             </View>
             {/* Body */}
-            <View style={{ paddingHorizontal: 14, paddingVertical: 12 }}>
+            <View style={{ backgroundColor: '#FFFFFF', paddingHorizontal: 14, paddingVertical: 12 }}>
               <Text style={{ color: '#1A1817', fontSize: 17, fontWeight: '700', lineHeight: 24 }}>
                 {request ? request.name : stripBookingPrefix(msg.content)}
               </Text>

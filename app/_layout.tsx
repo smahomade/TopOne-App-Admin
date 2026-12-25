@@ -5,6 +5,7 @@ import { StatusBar } from "expo-status-bar";
 import { DMSans_400Regular, DMSans_500Medium, DMSans_600SemiBold, DMSans_700Bold } from "@expo-google-fonts/dm-sans";
 import { PlayfairDisplay_500Medium, PlayfairDisplay_600SemiBold } from "@expo-google-fonts/playfair-display";
 import { LocationProvider } from "../context/LocationContext";
+import { useNotificationTaps } from "../lib/usePhoneNotifications";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -27,6 +28,8 @@ export default function RootLayout() {
       SplashScreen.hideAsync();
     }
   }, [fontsLoaded, error]);
+
+  useNotificationTaps(fontsLoaded || error !== null);
   
   if (!fontsLoaded && !error) {
     return null;

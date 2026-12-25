@@ -5,9 +5,11 @@ import { Session } from '@supabase/supabase-js';
 import { router } from 'expo-router';
 import FormField from '../components/FormField';
 import LoadProblem from '../components/LoadProblem';
+import NotificationsRow from '../components/NotificationsRow';
 import PhoneField, { isFullPhoneNumber } from '../components/PhoneField';
 import PrivacyLink from '../components/PrivacyLink';
 import { getErrorText } from '../lib/errors';
+import { forgetPhone } from '../lib/phoneNotifications';
 import { useBoxInView } from '../lib/useBoxInView';
 import { useRetryOnReturn } from '../lib/useRetryOnReturn';
 
@@ -97,6 +99,7 @@ export default function Account({ session }: { session: Session }) {
       return;
     }
 
+    void forgetPhone();
     router.replace('/');
   }
 
@@ -208,6 +211,8 @@ export default function Account({ session }: { session: Session }) {
         </TouchableOpacity>
         </>
         )}
+
+        <NotificationsRow containerStyles="mb-3" userId={session.user.id} />
 
         <TouchableOpacity
           onPress={signOut}

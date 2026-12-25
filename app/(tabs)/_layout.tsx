@@ -1,8 +1,9 @@
-import { View, Text, Image, type ColorValue, type ImageSourcePropType } from 'react-native';
+import { View, Text, Image, Platform, type ColorValue, type ImageSourcePropType } from 'react-native';
 import { Tabs } from 'expo-router';
 import { icons } from '../../constants';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSavedPhone } from '../../lib/usePhoneNotifications';
 import { useUnreadCount } from '../../lib/useUnreadCount';
 
 // Height of the icon-and-label area, not counting the phone's own navigation
@@ -67,6 +68,7 @@ const TabsLayout = () => {
   // Android now draws the app under the system navigation bar (as iOS always
   // has), and the tab bar pads itself by that much, so add it on top.
   const { bottom } = useSafeAreaInsets();
+  useSavedPhone();
   const unread = useUnreadCount();
 
   return (
@@ -127,7 +129,8 @@ const TabsLayout = () => {
           options={{
             title: 'Messages',
             headerShown: false,
-            tabBarAccessibilityLabel: unread > 0 ? `Messages, tab, ${unread} unread` : undefined,
+            // Without a label to replace it, Android would go on reading out the last number.
+            tabBarAccessibilityLabel: unread > 0 ? `Messages, tab, ${unread} unread` : Platform.select({ android: 'Messages' }),
             tabBarIcon: ({ color, focused }) => (
               <TabIcon icon={icons.bookmark} color={color} name="Messages" focused={focused} badge={unread} />
             ),

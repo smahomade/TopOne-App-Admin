@@ -13,6 +13,8 @@ npm-debug.*
 *.p12
 *.key
 *.mobileprovision
+google-services.json
+*firebase-adminsdk*.json
 *.orig.*
 
 # macOS

@@ -2,6 +2,7 @@
 import { Alert, ScrollView, View, Text, TextInput, TouchableOpacity, ActivityIndicator, AppState } from 'react-native'
 import { supabase } from '../lib/supabase'
 import { getErrorText } from '../lib/errors'
+import { askForNotifications, savePhone } from '../lib/phoneNotifications'
 import { getStaffCode } from '../lib/staff'
 import PrivacyLink from './PrivacyLink'
 
@@ -41,6 +42,9 @@ export default function Auth() {
         if (staffCode === null || staffCode !== Number(authCode.trim())) {
           await supabase.auth.signOut();
           Alert.alert('Access denied', 'Invalid admin code. Please try again.');
+        } else {
+          // The tabs do this when they open, which was before this sign-in.
+          void askForNotifications(data.user.id).then(() => savePhone(data.user.id));
         }
       } catch {
         await supabase.auth.signOut();
