@@ -34,7 +34,7 @@ import { useLocation } from '../../context/LocationContext';
 import { getErrorText } from '../../lib/errors';
 import { getStaffCode } from '../../lib/staff';
 import { useOnScreen } from '../../lib/useOnScreen';
-import { setConversationOnScreen } from '../../lib/phoneNotifications';
+import { onArrival, setConversationOnScreen } from '../../lib/phoneNotifications';
 import { refreshUnreadCount } from '../../lib/useUnreadCount';
 import LoadProblem from '../../components/LoadProblem';
 import SalonLogo from '../../components/SalonLogo';
@@ -529,7 +529,13 @@ const Book = () => {
       .subscribe((status) => {
         if (status === 'SUBSCRIBED' && isAdmin && onScreenRef.current) catchUp();
       });
-    return () => { supabase.removeChannel(channel); };
+    // The link can be down, and a message in the open conversation doesn't drop
+    // down from the top.
+    const stopListening = onArrival(() => { if (isAdmin && onScreenRef.current) catchUp(); });
+    return () => {
+      stopListening();
+      supabase.removeChannel(channel);
+    };
   }, [userId, isAdmin]);
 
 
