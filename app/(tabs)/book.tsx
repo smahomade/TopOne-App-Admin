@@ -543,10 +543,10 @@ const Book = () => {
 
       return (
         <View key={msg.id} style={{ marginHorizontal: 12, marginVertical: 8 }}>
-          {/* Card */}
+          {/* Card, dark behind the white part: iPhones can leave a thin gap inside the border. */}
           <View
             style={{
-              backgroundColor: '#FFFFFF',
+              backgroundColor: '#1A1817',
               borderRadius: 16,
               borderWidth: 1.5,
               borderColor: '#1A1817',
@@ -561,7 +561,7 @@ const Book = () => {
               </Text>
             </View>
             {/* Body */}
-            <View style={{ paddingHorizontal: 14, paddingVertical: 12 }}>
+            <View style={{ backgroundColor: '#FFFFFF', paddingHorizontal: 14, paddingVertical: 12 }}>
               <Text style={{ color: '#1A1817', fontSize: 17, fontWeight: '700', lineHeight: 24 }}>
                 {request ? request.name : stripBookingPrefix(msg.content)}
               </Text>
