@@ -20,6 +20,7 @@ import { supabase } from '../../lib/supabase';
 import { getErrorText } from '../../lib/errors';
 import { readPhoto } from '../../lib/photo';
 import { useHomeOffers } from '../../lib/useHomeOffers';
+import { useHolidayHours } from '../../lib/useHolidayHours';
 import { useHomePage } from '../../lib/useHomePage';
 import { ORIGINAL_HOME_PAGE } from '../../lib/homePage';
 import { useRetryOnReturn } from '../../lib/useRetryOnReturn';
@@ -28,6 +29,7 @@ import { useWaitingConversations } from '../../lib/useWaitingConversations';
 import * as ImagePicker from 'expo-image-picker';
 import { useLocation } from '../../context/LocationContext';
 import EditRow from '../../components/EditRow';
+import HolidayHoursEditor from '../../components/HolidayHoursEditor';
 import HomeLooks from '../../components/HomeLooks';
 import HomeSalonCard from '../../components/HomeSalonCard';
 import LoadProblem from '../../components/LoadProblem';
@@ -81,6 +83,9 @@ const Home = () => {
   const { offersText, offersTitle } = home?.homePage ?? ORIGINAL_HOME_PAGE;
   const [headingModalVisible, setHeadingModalVisible] = useState(false);
   const [looksEditorVisible, setLooksEditorVisible] = useState(false);
+
+  const { hours, reload: reloadHours, remove: removeHolidays, save: saveHolidays } = useHolidayHours(selectedLocationId);
+  const [holidayEditorVisible, setHolidayEditorVisible] = useState(false);
 
   // Edit modal state
   const [editModal, setEditModal] = useState(false);
@@ -188,6 +193,7 @@ const Home = () => {
     refreshUserName();
     void reloadMessages();
     void reloadHomePage();
+    void reloadHours();
     if (selectedLocationId) void fetchBanners();
     else void refreshLocations();
   };
@@ -630,7 +636,13 @@ const Home = () => {
             {hiddenCount > 0 ? (
               <ShowMoreOffers hiddenCount={hiddenCount} isOpen={isOpen} newCount={newHiddenCount} onPress={toggleList} />
             ) : null}
-            {selectedSalon ? <HomeSalonCard salon={selectedSalon} /> : null}
+            {selectedSalon ? (
+              <HomeSalonCard
+                salon={selectedSalon}
+                holidays={hours?.holidays}
+                onEditHolidays={() => setHolidayEditorVisible(true)}
+              />
+            ) : null}
             {home ? <HomeLooks {...home} onEdit={() => setLooksEditorVisible(true)} /> : null}
           </>
         )}
@@ -641,6 +653,15 @@ const Home = () => {
       ) : null}
       {home && looksEditorVisible ? (
         <LooksEditor {...home} onSave={saveHomePage} onClose={() => setLooksEditorVisible(false)} />
+      ) : null}
+      {hours && selectedSalon && holidayEditorVisible ? (
+        <HolidayHoursEditor
+          salonName={selectedSalon.name}
+          hours={hours}
+          onSave={saveHolidays}
+          onRemove={removeHolidays}
+          onClose={() => setHolidayEditorVisible(false)}
+        />
       ) : null}
 
       <Modal visible={addModal} transparent animationType="slide" onRequestClose={() => { if (!adding) setAddModal(false); }}>

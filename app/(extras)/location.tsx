@@ -20,6 +20,7 @@ import { images, icons } from '../../constants';
 import { supabase } from '../../lib/supabase';
 import { getErrorText } from '../../lib/errors';
 import { readPhoto } from '../../lib/photo';
+import { readTime } from '../../lib/readTime';
 import { useRetryOnReturn } from '../../lib/useRetryOnReturn';
 import { useSheetBottom } from '../../lib/useSheetBottom';
 import { useStillShowing } from '../../lib/useStillShowing';
@@ -52,21 +53,6 @@ const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satu
 
 const defaultSchedule = (): DaySchedule[] =>
   DAY_NAMES.map((_, i) => ({ day_of_week: i, open_time: '09:00', close_time: '18:00', is_closed: false }));
-
-// "9", "9.30", "0930" and "5:30pm" as the database keeps them ("09:30"), or null
-// when it isn't a time.
-const readTime = (text: string): string | null => {
-  const match = text.trim().toLowerCase().match(/^(\d{1,2})(?:[:.]?(\d{2}))?(?::\d{2})?\s*(am|pm)?$/);
-  if (!match) return null;
-  let hours = Number(match[1]);
-  const minutes = Number(match[2] ?? 0);
-  if (match[3]) {
-    if (hours < 1 || hours > 12) return null;
-    hours = (hours % 12) + (match[3] === 'pm' ? 12 : 0);
-  }
-  if (hours > 23 || minutes > 59) return null;
-  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
-};
 
 // The hours ready to save, or null after telling staff which day to correct.
 const readSchedule = (schedule: DaySchedule[]): DaySchedule[] | null => {
