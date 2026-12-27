@@ -1,0 +1,98 @@
+# Holiday hours, from the salon's details on Home: two closed days, changed to
+# shorter hours, then removed.
+appId: com.topone.admin
+name: Holiday hours
+---
+- runFlow: ../steps/start-signed-in.yaml
+- scrollUntilVisible:
+    element: "Edit Richmond's holiday hours"
+    centerElement: true
+    timeout: 180000
+- assertVisible: "None coming up"
+- takeScreenshot: 12-01-home
+- tapOn: "Edit Richmond's holiday hours"
+- extendedWaitUntil:
+    visible: "Tap the days when Richmond is closed or has different hours."
+    timeout: 10000
+- takeScreenshot: 12-02-none-yet
+- tapOn: "Month after"
+# "Tue 12 Jan 2027", or with a comma after "Tue"
+- tapOn: "\\w+,? 12 \\w+ 20\\d\\d"
+- tapOn: "\\w+,? 13 \\w+ 20\\d\\d"
+- assertVisible: "\\w+ 12 – \\w+ 13 \\w+"
+- takeScreenshot: 12-03-two-days
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "\\w+ 12 – \\w+ 13 \\w+, Closed"
+    timeout: 20000
+- takeScreenshot: 12-04-closed
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "holiday_hours", "count": 2, "where": {"is_closed": true, "open_time": null, "close_time": null}}'
+
+- tapOn: "\\w+ 12 – \\w+ 13 \\w+, Closed"
+- tapOn: "Different hours"
+# The boxes, not the words above them. They hold the usual hours, or nothing when
+# the 12th is a Sunday.
+- tapOn:
+    text: "Open"
+    index: 1
+- eraseText: 10
+- inputText: "10"
+- tapOn:
+    text: "Close"
+    index: 1
+- eraseText: 10
+- inputText: "9.30"
+- takeScreenshot: 12-05-keyboard
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "The closing time has to be after the opening time.*"
+    timeout: 10000
+- takeScreenshot: 12-06-wrong-time
+- tapOn:
+    text: "Close"
+    index: 1
+- eraseText: 10
+- inputText: "3.30pm"
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "\\w+ 12 – \\w+ 13 \\w+, 10am – 3:30pm"
+    timeout: 20000
+- takeScreenshot: 12-07-shorter-hours
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "holiday_hours", "count": 2, "where": {"is_closed": false, "open_time": "10:00:00", "close_time": "15:30:00"}}'
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible: "\\w+ 12 – \\w+ 13 \\w+: 10am – 3:30pm"
+    timeout: 10000
+- takeScreenshot: 12-08-on-home
+
+- tapOn: "Edit Richmond's holiday hours"
+- scrollUntilVisible:
+    element: "Remove \\w+ 12 – \\w+ 13 \\w+"
+    centerElement: true
+    timeout: 180000
+- tapOn: "Remove \\w+ 12 – \\w+ 13 \\w+"
+- extendedWaitUntil:
+    visible: "Customers will see your usual opening hours instead."
+    timeout: 10000
+- takeScreenshot: 12-09-remove
+- tapOn: "Remove"
+- extendedWaitUntil:
+    notVisible: "Coming up"
+    timeout: 20000
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible: "None coming up"
+    timeout: 10000
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "holiday_hours", "count": 0}'
