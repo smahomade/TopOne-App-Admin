@@ -18,7 +18,7 @@ import { images, icons } from '../../constants';
 import { router, useFocusEffect } from 'expo-router';
 import { supabase } from '../../lib/supabase';
 import { getErrorText } from '../../lib/errors';
-import { readPhoto } from '../../lib/photo';
+import { choosePhoto, readPhoto } from '../../lib/photo';
 import { useHomeOffers } from '../../lib/useHomeOffers';
 import { useHolidayHours } from '../../lib/useHolidayHours';
 import { useHomePage } from '../../lib/useHomePage';
@@ -26,7 +26,6 @@ import { ORIGINAL_HOME_PAGE } from '../../lib/homePage';
 import { useRetryOnReturn } from '../../lib/useRetryOnReturn';
 import { useSheetBottom } from '../../lib/useSheetBottom';
 import { useWaitingConversations } from '../../lib/useWaitingConversations';
-import * as ImagePicker from 'expo-image-picker';
 import { useLocation } from '../../context/LocationContext';
 import EditRow from '../../components/EditRow';
 import HolidayHoursEditor from '../../components/HolidayHoursEditor';
@@ -223,18 +222,8 @@ const Home = () => {
 
   const pickImage = async (onPick: (uri: string) => void) => {
     try {
-      // No need to ask for access to all their photos: the phone's own picker
-      // only hands over the one that's chosen.
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        allowsEditing: true,
-        aspect: [16, 9],
-        quality: 0.8,
-      });
-
-      if (!result.canceled && result.assets?.[0]?.uri) {
-        onPick(result.assets[0].uri);
-      }
+      const uri = await choosePhoto({ aspect: [16, 9], quality: 0.8 });
+      if (uri) onPick(uri);
     } catch (error: any) {
       Alert.alert('Image picker error', error?.message || 'Could not open image library.');
     }
