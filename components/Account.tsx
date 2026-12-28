@@ -91,7 +91,8 @@ export default function Account({ session }: { session: Session }) {
   }
 
   async function signOut() {
-    const { error } = await supabase.auth.signOut();
+    // This phone only: the staff share a login, so the others stay signed in.
+    const { error } = await supabase.auth.signOut({ scope: 'local' });
 
     // With no internet the phone stays signed in, so don't look signed out.
     if (error) {
