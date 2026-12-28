@@ -118,8 +118,19 @@ name: The logo, Profile and signing out
     element: "Sign Out"
     centerElement: true
     timeout: 180000
+# The staff share a login: signing out here leaves the other phone signed in
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: other-phone
+      WITH: '{"of": "mia@example.com"}'
 - tapOn: "Sign Out"
 - extendedWaitUntil:
     visible: "LOG IN HERE"
     timeout: 20000
 - takeScreenshot: 7-07-signed-out
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"of": "mia@example.com", "phones": {"this": 0, "other": 1}}'

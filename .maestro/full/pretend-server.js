@@ -302,6 +302,8 @@ function shapeRows(table, rows, url) {
 let db = {};
 let users = {};
 let sessions = {};
+// Which phone's sign-in each token belongs to
+let signIns = {};
 
 const userByEmail = (email) => Object.values(users).find((user) => user.email === email);
 const profileOf = (userId) => db.profiles.find((profile) => profile.id === userId);
@@ -542,11 +544,11 @@ const pictureAt = (url) => {
 
 const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 
-function makeSession(user) {
+function makeSession(user, signIn = { id: newId(), isOther: false, userId: user.id }) {
   const expiresAt = Math.floor(Date.now() / 1000) + 3600;
   const details = {
     aud: 'authenticated', email: user.email, exp: expiresAt, iat: expiresAt - 3600,
-    role: 'authenticated', session_id: newId(), sub: user.id,
+    role: 'authenticated', session_id: signIn.id, sub: user.id,
   };
   // Shaped like a real token, signed by nobody
   const accessToken = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode(details)}.cHJldGVuZA`;
@@ -554,6 +556,8 @@ function makeSession(user) {
 
   sessions[accessToken] = user.id;
   sessions[refreshToken] = user.id;
+  signIns[accessToken] = signIn;
+  signIns[refreshToken] = signIn;
 
   return {
     access_token: accessToken, expires_at: expiresAt, expires_in: 3600,
@@ -621,6 +625,7 @@ function reset() {
   db = Object.fromEntries(Object.keys(COLUMNS).map((table) => [table, []]));
   users = {};
   sessions = {};
+  signIns = {};
   emails = [];
   mode = {};
   folders = { collection: new Map(), images: new Map() };
@@ -769,7 +774,7 @@ function answerAuth({ body, json, request, response, url, userId }) {
   if (path === 'token') {
     const found = users[sessions[body.refresh_token]];
     return found
-      ? json(200, makeSession(found))
+      ? json(200, makeSession(found, signIns[body.refresh_token]))
       : json(400, { code: 400, error_code: 'refresh_token_not_found', msg: 'Invalid Refresh Token: Refresh Token Not Found' });
   }
 
@@ -798,7 +803,22 @@ function answerAuth({ body, json, request, response, url, userId }) {
   }
 
   if (path === 'logout') {
-    log('SIGNED OUT', user?.email ?? '');
+    // Like the real one: 'local' ends this phone's sign-in, 'others' every
+    // phone's but this one's, and 'global', the default, all of them. An ended
+    // phone's access token works until it runs out, but it can't get a new one.
+    const scope = url.searchParams.get('scope') ?? 'global';
+    const mine = signIns[(request.headers.authorization ?? '').replace('Bearer ', '')];
+
+    for (const [token, signIn] of Object.entries(signIns)) {
+      const isEnded = { global: true, local: signIn === mine, others: signIn !== mine }[scope];
+
+      if (signIn.userId === userId && isEnded) {
+        delete signIns[token];
+        if (token.startsWith('refresh-')) delete sessions[token];
+      }
+    }
+
+    log('SIGNED OUT', user?.email ?? '', scope);
     response.writeHead(204);
     return response.end();
   }
@@ -972,6 +992,14 @@ function findProblem(expected) {
 
   if (expected.password) {
     return user.password === expected.password ? null : `${expected.of}'s password isn't the one expected`;
+  }
+
+  if (expected.phones) {
+    const theirs = [...new Set(Object.values(signIns))].filter((signIn) => signIn.userId === user.id);
+    const other = theirs.filter((signIn) => signIn.isOther).length;
+    const found = { this: theirs.length - other, other };
+    const isRight = found.this === expected.phones.this && found.other === expected.phones.other;
+    return isRight ? null : `${expected.of} is signed in on: ${brief(found)}`;
   }
 
   if (expected.listening) {
@@ -1150,6 +1178,14 @@ const FOR_TESTS = {
     return {};
   },
 
+  /** {"of":"mia@example.com"}: the same login signs in on another phone as well. */
+  'other-phone': ({ of }) => {
+    const user = userByEmail(of);
+    makeSession(user, { id: newId(), isOther: true, userId: user.id });
+    log('SIGNED IN', of, 'on another phone');
+    return {};
+  },
+
   /** {"to":"cara@example.com","isOpen":false}: the salon closes or reopens a customer's chat. */
   'close-chat': ({ isOpen = false, to }) => {
     const last = db.messages.filter((message) => message.user_id === userByEmail(to).id).at(-1);
@@ -1177,6 +1213,7 @@ const FOR_TESTS = {
    *   {"table":"banners","where":{"title":"New"},"photo":"image_url"}
    *   {"table":"app_settings","where":{"key":"home_looks_photos"},"photos":["album-2021-1"]}
    *   {"of":"cara@example.com","password":"…"}, {"of":…,"exists":false}, {"of":…,"listening":"messages"}
+   *   {"of":"mia@example.com","phones":{"this":0,"other":1}}: where they're signed in
    * With "settle" it must also still be true that many milliseconds later.
    */
   expect: async (expected) => {

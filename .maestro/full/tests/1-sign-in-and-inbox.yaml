@@ -6,6 +6,12 @@ name: Signing in and answering customers
 ---
 - runFlow: ../steps/start.yaml
 - takeScreenshot: 1-01-start
+# The staff share a login, so it's in use on another phone too
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: other-phone
+      WITH: '{"of": "mia@example.com"}'
 - tapOn: "LOG IN HERE"
 - runFlow:
     file: ../steps/type-sign-in.yaml
@@ -17,6 +23,12 @@ name: Signing in and answering customers
     timeout: 30000
 - takeScreenshot: 1-02-wrong-code
 - tapOn: "OK"
+# Turned away here, and the other phone stays signed in
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"of": "mia@example.com", "phones": {"this": 0, "other": 1}}'
 # The eye next to each one shows what was typed
 - assertNotVisible: "Practice1!|9999"
 - tapOn: "Show auth code"
