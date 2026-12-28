@@ -35,7 +35,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - iphone: "iPad ("
+          - iphone: iPhone 12 Pro
             part: the rest
             tests: 7 8 11 12
     steps:
