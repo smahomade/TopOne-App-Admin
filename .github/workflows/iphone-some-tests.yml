@@ -24,23 +24,20 @@ permissions:
 
 env:
   # The run of iphone-full-test.yml that made the app
-  APP_FROM: "51781923778"
+  APP_FROM: "52324291425"
 
 jobs:
   test:
-    name: ${{ matrix.iphone }}, ${{ matrix.part }}
+    name: ${{ startsWith(matrix.iphone, 'iPad') && 'iPad' || matrix.iphone }}, ${{ matrix.part }}
     runs-on: macos-26
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         include:
-          - iphone: iPhone 12 Pro
-            part: salon
-            tests: 4 5 6 8
-          - iphone: iPhone SE (3rd generation)
-            part: everything
-            tests: 1 2 3 4 5 6 7 8 9 10
+          - iphone: "iPad ("
+            part: photos
+            tests: 4 5 6
     steps:
       - uses: actions/checkout@v5
 
@@ -61,6 +58,27 @@ jobs:
           ditto -x -k simulator-app.zip built
           echo "APP_PATH=$(ls -d "$PWD"/built/*.app)" >> "$GITHUB_ENV"
 
+      # Of the models the Mac's newest iOS can run, the one that came out last
+      - name: Pick the model
+        env:
+          WANTED: ${{ matrix.iphone }}
+        run: |
+          model="$WANTED"
+          if [[ "$WANTED" == iPad* ]]; then
+            runnable="$(xcrun simctl list runtimes --json | jq -c '
+              [.runtimes[] | select(.platform == "iOS" and .isAvailable)]
+              | sort_by(.version | split(".") | map(tonumber)) | last | [.supportedDeviceTypes[].name]')"
+            model="$(xcrun simctl list devicetypes --json | jq -r --arg p "$WANTED" --argjson ok "$runnable" '
+              [.devicetypes[] | select((.name | startswith($p)) and (.name as $n | $ok | any(.[]; . == $n)))]
+              | sort_by(.minRuntimeVersion) | last | .name // empty')"
+          fi
+          if [ -z "$model" ]; then
+            echo "::error::This Mac has no simulator whose name starts with $WANTED"
+            exit 1
+          fi
+          echo "Using $model"
+          echo "IPHONE=$model" >> "$GITHUB_ENV"
+
       - name: Install Maestro
         run: |
           curl -fsSL "https://get.maestro.mobile.dev" | bash
@@ -68,7 +86,6 @@ jobs:
 
       - name: Go through the app
         env:
-          IPHONE: ${{ matrix.iphone }}
           TESTS: ${{ matrix.tests }}
         run: bash .maestro/full/run.sh "$APP_PATH" "$IPHONE" $TESTS
 
@@ -76,7 +93,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: full-test-${{ matrix.iphone }}-${{ matrix.part }}
+          name: full-test-${{ env.IPHONE || matrix.iphone }}-${{ matrix.part }}
           path: maestro-out/
           if-no-files-found: warn
           retention-days: 14
