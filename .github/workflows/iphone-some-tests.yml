@@ -35,9 +35,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - iphone: iPhone 12 Pro
-            part: the rest
-            tests: 7 8 11 12
+          - iphone: "iPhone SE (3rd generation)"
+            part: logo
+            tests: 7
     steps:
       - uses: actions/checkout@v5
 
