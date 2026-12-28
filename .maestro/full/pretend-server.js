@@ -1035,10 +1035,15 @@ function findProblem(expected) {
   if (expected.photo) {
     // An iPhone photo that failed to load can be saved as an empty file or as words
     const bad = rows.map((row) => pictureAt(row[expected.photo])).find(
-      (picture) => !picture?.isUploaded || picture.data.length < 2000 || picture.data.readUInt16BE(0) !== 0xffd8
+      // Every customer's phone loads it, so it can't be too big either
+      (picture) =>
+        !picture?.isUploaded ||
+        picture.data.length < 2000 ||
+        picture.data.length > 1_500_000 ||
+        picture.data.readUInt16BE(0) !== 0xffd8
     );
     if (bad !== undefined || rows.some((row) => !pictureAt(row[expected.photo]))) {
-      return `the picture isn't a photo from the phone (${bad ? `${bad.data.length} bytes, uploaded: ${Boolean(bad.isUploaded)}` : 'missing'})`;
+      return `the picture isn't a photo from the phone, or it's too big (${bad ? `${bad.data.length} bytes, uploaded: ${Boolean(bad.isUploaded)}` : 'missing'})`;
     }
   }
 

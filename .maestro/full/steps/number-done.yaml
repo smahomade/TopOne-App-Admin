@@ -1,15 +1,8 @@
 # Puts the number keyboard away. An iPhone's has no return key, so the app adds a
-# Done button. An iPad's is a small one next to the box, which closes when you tap
-# anywhere else. It has the Done button too, but Maestro can't see that one.
+# Done button. An iPad shows a big one along the bottom, with that button, or a
+# small one next to the box. The small one closes when you tap anywhere else,
+# which Maestro sees as "dismiss popup" (it has the Done button too, but Maestro
+# can't see that).
 appId: com.topone.admin
 ---
-- runFlow:
-    when:
-      true: ${IPAD == 'yes'}
-    commands:
-      - tapOn: "dismiss popup"
-- runFlow:
-    when:
-      true: ${IPAD != 'yes'}
-    commands:
-      - tapOn: "Done"
+- tapOn: "Done|dismiss popup"
