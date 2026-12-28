@@ -1,3 +1,30 @@
+import * as ImagePicker from 'expo-image-picker';
+import { Platform } from 'react-native';
+
+// On an iPad, Apple's page for cropping a photo doesn't open: the photo gets its
+// tick, and then nothing happens. So an iPad uses the whole photo.
+const CAN_CROP = !(Platform.OS === 'ios' && Platform.isPad);
+
+/**
+ * Lets staff choose a photo, and gives its place on this phone, or null if they
+ * changed their mind.
+ *
+ * There's no need to ask for access to all their photos: the phone's own picker
+ * only hands over the one that's chosen.
+ */
+export async function choosePhoto(options: { aspect?: [number, number]; quality: number }): Promise<string | null> {
+  const result = await ImagePicker.launchImageLibraryAsync({
+    ...options,
+    mediaTypes: ['images'],
+    allowsEditing: CAN_CROP,
+    // A photo that wasn't cropped can be HEIC, which not every phone can show:
+    // ask for a JPEG copy of those.
+    preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+  });
+
+  return result.canceled ? null : (result.assets?.[0]?.uri ?? null);
+}
+
 /**
  * The bytes of a photo chosen on this phone, ready to upload.
  *
