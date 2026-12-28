@@ -5,9 +5,11 @@ import { Session } from '@supabase/supabase-js';
 import { router } from 'expo-router';
 import FormField from '../components/FormField';
 import LoadProblem from '../components/LoadProblem';
+import NotificationsRow from '../components/NotificationsRow';
 import PhoneField, { isFullPhoneNumber } from '../components/PhoneField';
 import PrivacyLink from '../components/PrivacyLink';
 import { getErrorText } from '../lib/errors';
+import { forgetPhone } from '../lib/phoneNotifications';
 import { useBoxInView } from '../lib/useBoxInView';
 import { useRetryOnReturn } from '../lib/useRetryOnReturn';
 
@@ -89,7 +91,8 @@ export default function Account({ session }: { session: Session }) {
   }
 
   async function signOut() {
-    const { error } = await supabase.auth.signOut();
+    // This phone only: the staff share a login, so the others stay signed in.
+    const { error } = await supabase.auth.signOut({ scope: 'local' });
 
     // With no internet the phone stays signed in, so don't look signed out.
     if (error) {
@@ -97,6 +100,7 @@ export default function Account({ session }: { session: Session }) {
       return;
     }
 
+    void forgetPhone();
     router.replace('/');
   }
 
@@ -208,6 +212,8 @@ export default function Account({ session }: { session: Session }) {
         </TouchableOpacity>
         </>
         )}
+
+        <NotificationsRow containerStyles="mb-3" userId={session.user.id} />
 
         <TouchableOpacity
           onPress={signOut}

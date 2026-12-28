@@ -15,14 +15,15 @@
 } from 'react-native';
 import React, { useEffect, useRef, useState } from 'react';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { images, icons } from '../../constants';
 import { supabase } from '../../lib/supabase';
 import { getErrorText } from '../../lib/errors';
-import { readPhoto } from '../../lib/photo';
+import { choosePhoto, readPhoto } from '../../lib/photo';
+import { readTime } from '../../lib/readTime';
 import { useRetryOnReturn } from '../../lib/useRetryOnReturn';
 import { useSheetBottom } from '../../lib/useSheetBottom';
-import * as ImagePicker from 'expo-image-picker';
+import { useStillShowing } from '../../lib/useStillShowing';
 import LoadProblem from '../../components/LoadProblem';
 import SalonLogo from '../../components/SalonLogo';
 
@@ -51,21 +52,6 @@ const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satu
 
 const defaultSchedule = (): DaySchedule[] =>
   DAY_NAMES.map((_, i) => ({ day_of_week: i, open_time: '09:00', close_time: '18:00', is_closed: false }));
-
-// "9", "9.30", "0930" and "5:30pm" as the database keeps them ("09:30"), or null
-// when it isn't a time.
-const readTime = (text: string): string | null => {
-  const match = text.trim().toLowerCase().match(/^(\d{1,2})(?:[:.]?(\d{2}))?(?::\d{2})?\s*(am|pm)?$/);
-  if (!match) return null;
-  let hours = Number(match[1]);
-  const minutes = Number(match[2] ?? 0);
-  if (match[3]) {
-    if (hours < 1 || hours > 12) return null;
-    hours = (hours % 12) + (match[3] === 'pm' ? 12 : 0);
-  }
-  if (hours > 23 || minutes > 59) return null;
-  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
-};
 
 // The hours ready to save, or null after telling staff which day to correct.
 const readSchedule = (schedule: DaySchedule[]): DaySchedule[] | null => {
@@ -116,6 +102,13 @@ const Location = () => {
   const [editImageUri, setEditImageUri] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  // From the salon card on Home: that salon's sheet opens by itself, and Home
+  // comes back once it has closed.
+  const { edit: editId } = useLocalSearchParams<{ edit?: string }>();
+  const openByItself = useRef(editId);
+  const editPopUp = useStillShowing(editModal);
+  const hasShownEdit = useRef(false);
+
   // Add modal
   const [addModal, setAddModal] = useState(false);
   const [newName, setNewName] = useState('');
@@ -143,6 +136,11 @@ const Location = () => {
     fetchLocations();
   }, []);
 
+  useEffect(() => {
+    if (editPopUp.isShowing) hasShownEdit.current = true;
+    else if (hasShownEdit.current && editId) router.back();
+  }, [editPopUp.isShowing]);
+
   const fetchLocations = async () => {
     setLoading(true);
     const { data, error } = await supabase
@@ -150,24 +148,20 @@ const Location = () => {
       .select('id, name, address_line_1, address_line_2, postcode, country, phone, email, opening_hours, image_url, sort_order')
       .order('sort_order', { ascending: true });
     setLoadFailed(!!error);
-    if (!error) setLocations(data ?? []);
+    if (!error) {
+      setLocations(data ?? []);
+      const salon = data?.find((item) => item.id === openByItself.current);
+      openByItself.current = undefined;
+      if (salon) void openEdit(salon);
+    }
     setLoading(false);
   };
   useRetryOnReturn(loadFailed, fetchLocations);
 
   const pickImage = async (onPick: (uri: string) => void) => {
     try {
-      // No need to ask for access to all their photos: the phone's own picker
-      // only hands over the one that's chosen.
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        allowsEditing: true,
-        aspect: [16, 9],
-        quality: 0.8,
-      });
-      if (!result.canceled && result.assets?.[0]?.uri) {
-        onPick(result.assets[0].uri);
-      }
+      const uri = await choosePhoto({ aspect: [16, 9], quality: 0.8 });
+      if (uri) onPick(uri);
     } catch (error: any) {
       Alert.alert('Image picker error', error?.message || 'Could not open image library.');
     }
@@ -730,7 +724,13 @@ const Location = () => {
       </Modal>
 
      
-      <Modal visible={editModal} transparent animationType="slide" onRequestClose={() => { if (!saving) setEditModal(false); }}>
+      <Modal
+        visible={editModal}
+        transparent
+        animationType="slide"
+        onDismiss={editPopUp.onDismiss}
+        onRequestClose={() => { if (!saving) setEditModal(false); }}
+      >
         {/* So every box can be reached with the keyboard open: Android shrinks
             the pop-up, and an iPhone scrolls to the box being typed in. */}
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? undefined : 'height'}>

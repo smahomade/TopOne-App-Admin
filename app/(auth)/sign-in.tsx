@@ -67,14 +67,15 @@ const SignIn = () => {
         try {
           staffCode = await getStaffCode(session.user.id);
         } catch {
-          // The code couldn't be checked, which doesn't make it wrong.
-          await supabase.auth.signOut();
+          // The code couldn't be checked, which doesn't make it wrong. 'local':
+          // other phones that share this login stay signed in.
+          await supabase.auth.signOut({ scope: 'local' });
           Alert.alert('Sign in failed', 'Could not check your admin code. Please try again.');
           return;
         }
 
         if (staffCode === null || staffCode !== adminCodeInt) {
-          await supabase.auth.signOut();
+          await supabase.auth.signOut({ scope: 'local' });
           Alert.alert('Access denied', 'Invalid admin code. Please try again.');
           return;
         }

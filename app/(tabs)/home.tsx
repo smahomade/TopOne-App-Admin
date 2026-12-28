@@ -18,19 +18,27 @@ import { images, icons } from '../../constants';
 import { router, useFocusEffect } from 'expo-router';
 import { supabase } from '../../lib/supabase';
 import { getErrorText } from '../../lib/errors';
-import { readPhoto } from '../../lib/photo';
+import { choosePhoto, readPhoto } from '../../lib/photo';
 import { useHomeOffers } from '../../lib/useHomeOffers';
+import { useHolidayHours } from '../../lib/useHolidayHours';
+import { useHomePage } from '../../lib/useHomePage';
+import { ORIGINAL_HOME_PAGE } from '../../lib/homePage';
 import { useRetryOnReturn } from '../../lib/useRetryOnReturn';
 import { useSheetBottom } from '../../lib/useSheetBottom';
 import { useWaitingConversations } from '../../lib/useWaitingConversations';
-import * as ImagePicker from 'expo-image-picker';
 import { useLocation } from '../../context/LocationContext';
+import EditRow from '../../components/EditRow';
+import HolidayHoursEditor from '../../components/HolidayHoursEditor';
+import HomeLooks from '../../components/HomeLooks';
+import HomeSalonCard from '../../components/HomeSalonCard';
 import LoadProblem from '../../components/LoadProblem';
+import LooksEditor from '../../components/LooksEditor';
 import NewTag from '../../components/NewTag';
 import SalonLogo from '../../components/SalonLogo';
 import ShowMoreOffers from '../../components/ShowMoreOffers';
 import ChangeLogoModal from '../../components/ChangeLogoModal';
 import OfferFields from '../../components/OfferFields';
+import OffersHeadingModal from '../../components/OffersHeadingModal';
 import WaitingMessages from '../../components/WaitingMessages';
 import {
   EMPTY_OFFER,
@@ -67,6 +75,16 @@ const Home = () => {
   const [bannersFailed, setBannersFailed] = useState(false);
   const { hiddenCount, isNew, isOpen, newHiddenCount, openList, shownOffers, toggleList } = useHomeOffers(banners);
   const { failed: messagesFailed, reload: reloadMessages, waiting } = useWaitingConversations();
+  const selectedSalon = locations.find((location) => location.id === selectedLocationId);
+
+  // The customers' Home page: the words above the offers, and the photos at the bottom
+  const { home, reload: reloadHomePage, save: saveHomePage } = useHomePage();
+  const { offersText, offersTitle } = home?.homePage ?? ORIGINAL_HOME_PAGE;
+  const [headingModalVisible, setHeadingModalVisible] = useState(false);
+  const [looksEditorVisible, setLooksEditorVisible] = useState(false);
+
+  const { hours, reload: reloadHours, remove: removeHolidays, save: saveHolidays } = useHolidayHours(selectedLocationId);
+  const [holidayEditorVisible, setHolidayEditorVisible] = useState(false);
 
   // Edit modal state
   const [editModal, setEditModal] = useState(false);
@@ -173,6 +191,8 @@ const Home = () => {
   const retryLoading = () => {
     refreshUserName();
     void reloadMessages();
+    void reloadHomePage();
+    void reloadHours();
     if (selectedLocationId) void fetchBanners();
     else void refreshLocations();
   };
@@ -202,18 +222,8 @@ const Home = () => {
 
   const pickImage = async (onPick: (uri: string) => void) => {
     try {
-      // No need to ask for access to all their photos: the phone's own picker
-      // only hands over the one that's chosen.
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        allowsEditing: true,
-        aspect: [16, 9],
-        quality: 0.8,
-      });
-
-      if (!result.canceled && result.assets?.[0]?.uri) {
-        onPick(result.assets[0].uri);
-      }
+      const uri = await choosePhoto({ aspect: [16, 9], quality: 0.8 });
+      if (uri) onPick(uri);
     } catch (error: any) {
       Alert.alert('Image picker error', error?.message || 'Could not open image library.');
     }
@@ -578,7 +588,12 @@ const Home = () => {
 
             <WaitingMessages conversations={waiting} failed={messagesFailed} onRetry={reloadMessages} />
 
-            <Text className="text-ink font-display text-[22px] mb-3">What's on</Text>
+            <View className="mb-3">
+              <EditRow label="Edit the words above the offers" onEdit={home ? () => setHeadingModalVisible(true) : undefined}>
+                <Text className="text-ink font-display text-[22px]">{offersTitle}</Text>
+                {offersText ? <Text className="mt-1 text-muted font-pregular text-sm">{offersText}</Text> : null}
+              </EditRow>
+            </View>
 
             {loadProblem ? (
               <LoadProblem title="Your banners couldn't be loaded" onRetry={retryLoading} />
@@ -605,12 +620,38 @@ const Home = () => {
             )}
           </View>
         )}
-        ListFooterComponent={
-          hiddenCount > 0 ? (
-            <ShowMoreOffers hiddenCount={hiddenCount} isOpen={isOpen} newCount={newHiddenCount} onPress={toggleList} />
-          ) : undefined
-        }
+        ListFooterComponent={(
+          <>
+            {hiddenCount > 0 ? (
+              <ShowMoreOffers hiddenCount={hiddenCount} isOpen={isOpen} newCount={newHiddenCount} onPress={toggleList} />
+            ) : null}
+            {selectedSalon ? (
+              <HomeSalonCard
+                salon={selectedSalon}
+                holidays={hours?.holidays}
+                onEditHolidays={() => setHolidayEditorVisible(true)}
+              />
+            ) : null}
+            {home ? <HomeLooks {...home} onEdit={() => setLooksEditorVisible(true)} /> : null}
+          </>
+        )}
       />
+
+      {home && headingModalVisible ? (
+        <OffersHeadingModal homePage={home.homePage} onSave={saveHomePage} onClose={() => setHeadingModalVisible(false)} />
+      ) : null}
+      {home && looksEditorVisible ? (
+        <LooksEditor {...home} onSave={saveHomePage} onClose={() => setLooksEditorVisible(false)} />
+      ) : null}
+      {hours && selectedSalon && holidayEditorVisible ? (
+        <HolidayHoursEditor
+          salonName={selectedSalon.name}
+          hours={hours}
+          onSave={saveHolidays}
+          onRemove={removeHolidays}
+          onClose={() => setHolidayEditorVisible(false)}
+        />
+      ) : null}
 
       <Modal visible={addModal} transparent animationType="slide" onRequestClose={() => { if (!adding) setAddModal(false); }}>
         {/* So every field can be reached with the keyboard open: Android shrinks

@@ -1,9 +1,12 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 
-type LocationOption = {
+export type LocationOption = {
   id: string;
   name: string;
+  address_line_1: string | null;
+  postcode: string | null;
+  phone: string | null;
 };
 
 type LocationContextType = {
@@ -41,7 +44,7 @@ export const LocationProvider = ({ children }: { children: React.ReactNode }) =>
     setLocationsFailed(false);
     const { data, error } = await supabase
       .from('locations')
-      .select('id, name')
+      .select('id, name, address_line_1, postcode, phone')
       .order('sort_order', { ascending: true });
     setLocationsFailed(!!error);
     if (!error) setLocations(data ?? []);

@@ -16,11 +16,10 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import * as ImagePicker from 'expo-image-picker';
 import { CENTRED, type Cover } from '../../lib/cover';
 import { supabase } from '../../lib/supabase';
 import { getErrorText } from '../../lib/errors';
-import { readPhoto } from '../../lib/photo';
+import { choosePhoto, readPhoto } from '../../lib/photo';
 import { useRetryOnReturn } from '../../lib/useRetryOnReturn';
 import { useSheetBottom } from '../../lib/useSheetBottom';
 import { useStillShowing } from '../../lib/useStillShowing';
@@ -202,16 +201,8 @@ const Collections = () => {
 
   const pickImage = async (onPick: (uri: string) => void) => {
     try {
-      // No need to ask for access to all their photos: the phone's own picker
-      // only hands over the one that's chosen.
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        allowsEditing: true,
-        quality: 0.85,
-      });
-      if (!result.canceled && result.assets?.[0]?.uri) {
-        onPick(result.assets[0].uri);
-      }
+      const uri = await choosePhoto({ quality: 0.85 });
+      if (uri) onPick(uri);
     } catch (err: any) {
       Alert.alert('Error', err?.message || 'Could not open image library.');
     }
