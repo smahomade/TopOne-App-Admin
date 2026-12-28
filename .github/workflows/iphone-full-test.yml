@@ -125,7 +125,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        iphone: [iPhone 12 Pro]
+        # The salon has an iPad too: the newest model whose name starts with this
+        iphone: [iPhone 12 Pro, "iPad ("]
         part: [customers, salon]
         include:
           # Signing in, the inbox, losing the internet, prices, and Profile
@@ -134,13 +135,13 @@ jobs:
           # Offers, salons and albums, all with photos from the phone
           - part: salon
             tests: 4 5 6 8 11 12
+          # Only an iPad turns sideways
+          - iphone: "iPad ("
+            part: customers
+            sideways: 13
           # The smallest iPhone on sale, all in one go: a second job would have to
           # wait for a second Mac
           - iphone: iPhone SE (3rd generation)
-            part: everything
-            tests: 1 2 3 4 5 6 7 8 9 10 11 12
-          # The salon uses one. The newest model whose name starts with this
-          - iphone: iPad (
             part: everything
             tests: 1 2 3 4 5 6 7 8 9 10 11 12
     steps:
@@ -189,7 +190,7 @@ jobs:
 
       - name: Go through the app
         env:
-          TESTS: ${{ matrix.tests }}
+          TESTS: ${{ matrix.tests }} ${{ matrix.sideways }}
         run: bash .maestro/full/run.sh "$APP_PATH" "$IPHONE" $TESTS
 
       - name: Save the pictures

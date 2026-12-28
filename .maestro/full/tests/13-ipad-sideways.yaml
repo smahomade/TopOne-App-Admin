@@ -1,0 +1,134 @@
+# The app on an iPad turned sideways, the way one often stands in a salon. There
+# the app turns with the screen, also while a page is open (on an iPhone it stays
+# upright). This way round the keyboard takes up half the screen.
+appId: com.topone.admin
+name: Sideways on an iPad
+---
+- runFlow: ../steps/start-signed-in.yaml
+- setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible: "What's on"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: 13-01-home
+
+# Answering a customer
+- tapOn: "Messages(, tab.*)?"
+- extendedWaitUntil:
+    visible: ".*Aisha Khan.*"
+    timeout: 30000
+- takeScreenshot: 13-02-inbox
+- tapOn: ".*Aisha Khan.*"
+- extendedWaitUntil:
+    visible: "New Booking Request"
+    timeout: 15000
+- tapOn: "Type a message..."
+- inputText: "Tuesday at 2 is free"
+- takeScreenshot: 13-03-typing
+- tapOn: "Send message"
+- extendedWaitUntil:
+    visible: "Tuesday at 2 is free"
+    timeout: 15000
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "messages", "of": "aisha@example.com", "count": 1, "where": {"content": "Tuesday at 2 is free", "sender_is_admin": true}}'
+- tapOn: "Back"
+
+# The other pages
+- tapOn: "Services(, tab.*)?"
+- extendedWaitUntil:
+    visible: "Blow dry"
+    timeout: 30000
+- takeScreenshot: 13-04-services
+- tapOn: "Collections(, tab.*)?"
+- extendedWaitUntil:
+    visible: ".*Balayage.*"
+    timeout: 30000
+- takeScreenshot: 13-05-albums
+- tapOn: "Change the cover of Balayage"
+- extendedWaitUntil:
+    visible: "Save Cover"
+    timeout: 15000
+- takeScreenshot: 13-06-cover
+- scrollUntilVisible:
+    element: "Cancel"
+    timeout: 60000
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible: "Save Cover"
+    timeout: 10000
+- tapOn: "Profile(, tab.*)?"
+- extendedWaitUntil:
+    visible: "mia@example.com"
+    timeout: 20000
+- takeScreenshot: 13-07-profile
+- tapOn: "Home(, tab.*)?"
+- scrollUntilVisible:
+    element: "Edit Richmond's holiday hours"
+    centerElement: true
+    timeout: 180000
+- takeScreenshot: 13-08-salon
+- tapOn: "Edit Richmond's holiday hours"
+- extendedWaitUntil:
+    visible: "Tap the days when Richmond is closed or has different hours."
+    timeout: 10000
+- takeScreenshot: 13-09-holiday-hours
+- tapOn: "Done"
+
+# A new offer, with a photo from the iPad, turned upright and back while it's open
+- scrollUntilVisible:
+    element: ".*Add New Banner"
+    direction: UP
+    centerElement: true
+    timeout: 180000
+- tapOn: ".*Add New Banner"
+- extendedWaitUntil:
+    visible: "Add Banner"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Tap to upload image"
+    timeout: 180000
+- tapOn: "Tap to upload image"
+- runFlow:
+    file: ../steps/pick-photo.yaml
+    env:
+      PICTURE: 13-10-photos
+- extendedWaitUntil:
+    visible: "Tap to change"
+    timeout: 20000
+- scrollUntilVisible:
+    element: "Banner title"
+    centerElement: true
+    timeout: 180000
+- tapOn: "Banner title"
+- inputText: "Sideways offer"
+- takeScreenshot: 13-11-offer-keyboard
+- setOrientation: PORTRAIT
+- waitForAnimationToEnd
+- takeScreenshot: 13-12-offer-upright
+- setOrientation: LANDSCAPE_LEFT
+- waitForAnimationToEnd
+- pressKey: Enter
+- takeScreenshot: 13-13-offer-sideways
+- scrollUntilVisible:
+    element: "Upload Banner"
+    centerElement: true
+    timeout: 180000
+- tapOn: "Upload Banner"
+- extendedWaitUntil:
+    notVisible: "Add Banner"
+    timeout: 30000
+- runScript:
+    file: ../steps/ask.js
+    env:
+      DO: expect
+      WITH: '{"table": "banners", "count": 1, "where": {"title": "Sideways offer"}, "photo": "image_url"}'
+- takeScreenshot: 13-14-saved
+- setOrientation: PORTRAIT
+- extendedWaitUntil:
+    visible: "What's on"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: 13-15-home-upright

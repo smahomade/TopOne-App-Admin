@@ -49,7 +49,7 @@ name: Adding, changing and deleting an offer
 - tapOn: "Discount in percent"
 - inputText: "20"
 - takeScreenshot: 4-03-discount
-- tapOn: "Done"
+- runFlow: ../steps/number-done.yaml
 - scrollUntilVisible:
     element: "\\+ Choose services"
     centerElement: true

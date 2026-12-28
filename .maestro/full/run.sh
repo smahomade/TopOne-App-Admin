@@ -15,6 +15,9 @@ root="$(pwd)"
 full="$root/.maestro/full"
 out="$root/maestro-out"
 mkdir -p "$out"
+# Some of an iPad's own pages work differently, so the steps are told
+ipad=no
+[[ "$model" == iPad* ]] && ipad=yes
 
 export MAESTRO_CLI_NO_ANALYTICS=1
 # Maestro's iPhone driver can be slow to start on a freshly booted simulator
@@ -47,7 +50,10 @@ xcrun simctl install "$udid" "$app"
 
 tests=()
 if [ $# -eq 0 ]; then
-  while IFS= read -r file; do tests+=("$file"); done < <(ls "$full"/tests/*.yaml | sort -V)
+  # On an iPhone the app doesn't turn sideways
+  while IFS= read -r file; do
+    [[ "$ipad" == no && "$file" == *-ipad-* ]] || tests+=("$file")
+  done < <(ls "$full"/tests/*.yaml | sort -V)
 else
   for number in "$@"; do tests+=("$(ls "$full"/tests/"$number"-*.yaml)"); done
 fi
@@ -58,7 +64,7 @@ run_test() {
   local file="$1" folder="$2"
   mkdir -p "$folder"
   (cd "$folder" && perl -e 'alarm shift; exec @ARGV' 900 \
-    maestro --device "$udid" test "$file" --test-output-dir "$folder/debug")
+    maestro --device "$udid" test -e IPAD="$ipad" "$file" --test-output-dir "$folder/debug")
 }
 
 results=()
