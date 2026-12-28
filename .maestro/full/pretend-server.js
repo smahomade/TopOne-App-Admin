@@ -1033,13 +1033,15 @@ function findProblem(expected) {
   }
 
   if (expected.photo) {
+    // Every customer's phone loads it, so it can't be too big. The logo can: it's
+    // kept as it was chosen, so a PNG doesn't lose its see-through background.
+    const biggest = expected.table === 'app_settings' ? Infinity : 1_500_000;
     // An iPhone photo that failed to load can be saved as an empty file or as words
     const bad = rows.map((row) => pictureAt(row[expected.photo])).find(
-      // Every customer's phone loads it, so it can't be too big either
       (picture) =>
         !picture?.isUploaded ||
         picture.data.length < 2000 ||
-        picture.data.length > 1_500_000 ||
+        picture.data.length > biggest ||
         picture.data.readUInt16BE(0) !== 0xffd8
     );
     if (bad !== undefined || rows.some((row) => !pictureAt(row[expected.photo]))) {
