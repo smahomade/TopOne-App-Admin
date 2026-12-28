@@ -32,8 +32,9 @@ export default function Index() {
         if (session) {
           try {
             if ((await getStaffCode(session.user.id)) === null) {
-              // A customer account: not allowed into the staff app.
-              await supabase.auth.signOut();
+              // A customer account: not allowed into the staff app. They stay
+              // signed in to the customer app.
+              await supabase.auth.signOut({ scope: 'local' });
               staffSession = null;
             }
           } catch {
