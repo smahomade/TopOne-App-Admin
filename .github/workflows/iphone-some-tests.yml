@@ -35,9 +35,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - iphone: iPhone 12 Pro
-            part: photos
-            tests: 4 5 6
+          - iphone: "iPad ("
+            part: the rest
+            tests: 7 8 11 12
     steps:
       - uses: actions/checkout@v5
 
